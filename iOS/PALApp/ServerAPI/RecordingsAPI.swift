@@ -6,139 +6,69 @@
 //
 
 import Foundation
+import os
+
+enum RecordingAPIError: Error {
+    case invalidURL(String)
+    case unexpectedStatusCode(Int)
+}
 
 struct RecordingsAPI {
-    var serverName = "http://localhost:8080"
-    
-    func doesRecordingExistOnServer(recording: Recording) async throws -> Bool {
-        guard var urlComponents = URLComponents(string: "http://\(serverName)") else {
-            print("Invalid base URL")
-            throw RecordingAPIError.generic
+    let serverName: String
+    private let log = Logger(subsystem: "be.nelcea.PALApp", category: "API")
+    private let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+
+    private func recordingURL(_ recording: Recording, suffix: String = "") throws -> URL {
+        guard var components = URLComponents(string: "http://\(serverName)") else {
+            throw RecordingAPIError.invalidURL(serverName)
         }
-        urlComponents.path.append("/recordings")
-        urlComponents.path.append("/\(recording.id)")
-        
-        guard let url = urlComponents.url else {
-            print("Invalid url")
-            throw RecordingAPIError.generic
+        components.path = "/recordings/\(recording.id)\(suffix)"
+        guard let url = components.url else {
+            throw RecordingAPIError.invalidURL(serverName)
         }
-        var urlRequest = URLRequest(url: url)
-        urlRequest.httpMethod = "GET"
-        
-        // Should do a get before post (or use option, or can I use ETag or something like that ?)
-        print("requesting...")
-        let (data, response) = try await URLSession.shared.data (for: urlRequest)
-        print(response)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            print("Error")
-            throw RecordingAPIError.generic
-        }
-        
-        switch httpResponse.statusCode {
-        case 200:
-            return true
-        case 404:
-            return false
-        default:
-            print("Error")
-            throw RecordingAPIError.generic
-        }
+        return url
     }
-   
+
+    private func checkExistence(url: URL, method: String = "GET") async throws -> Bool {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard [200, 404].contains(statusCode) else {
+            throw RecordingAPIError.unexpectedStatusCode(statusCode)
+        }
+        return statusCode == 200
+    }
+
+    func doesRecordingExistOnServer(recording: Recording) async throws -> Bool {
+        let url = try recordingURL(recording)
+        return try await checkExistence(url: url)
+    }
+
     func pushRecording(recording: Recording) async throws {
-        guard var urlComponents = URLComponents(string: "http://\(serverName)") else {
-            print("Invalid base URL")
-            return
-        }
-        urlComponents.path.append("/recordings")
-        urlComponents.path.append("/\(recording.id)")
-        guard let url = urlComponents.url else {
-            print("Invalid url")
-            return
-        }
-        var urlRequest = URLRequest(url: url)
-        urlRequest.httpMethod = "PUT"
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        
-        urlRequest.httpBody = try encoder.encode(recording.toDTO())
-        
-        // Should do a get before post (or use option, or can I use ETag or something like that ?)
-        print("pushing...")
-        let (data, response) = try await URLSession.shared.data (for: urlRequest)
-        print(response)
-        print(String(data: data, encoding: .utf8))
+        let url = try recordingURL(recording)
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try encoder.encode(recording.toDTO())
+        let _ = try await URLSession.shared.data(for: request)
     }
 
     func doesAudioExistOnServer(recording: Recording) async throws -> Bool {
-        guard var urlComponents = URLComponents(string: "http://\(serverName)") else {
-            print("Invalid base URL")
-            throw RecordingAPIError.generic
-        }
-        let queryByFilename = URLQueryItem(name: "filename", value: recording.filename)
-        
-        urlComponents.path.append("/recordings")
-        urlComponents.path.append("/\(recording.id)")
-        urlComponents.path.append("/audio")
-
-        guard let url = urlComponents.url else {
-            print("Invalid url")
-            throw RecordingAPIError.generic
-        }
-        var urlRequest = URLRequest(url: url)
-        urlRequest.httpMethod = "HEAD"
-
-        print("checking audio...")
-        let (data, response) = try await URLSession.shared.data (for: urlRequest)
-        print(response)
-        print(String(data: data, encoding: .utf8))
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            print("Error")
-            throw RecordingAPIError.generic
-        }
-        
-        switch httpResponse.statusCode {
-        case 200:
-            return true
-        case 404:
-            return false
-        default:
-            print("Error")
-            throw RecordingAPIError.generic
-        }
+        let url = try recordingURL(recording, suffix: "/audio")
+        return try await checkExistence(url: url, method: "HEAD")
     }
 
     func pushAudio(recording: Recording) async throws {
-        guard var urlComponents = URLComponents(string: "http://\(serverName)") else {
-            print("Invalid base URL")
-            return
-        }
-        urlComponents.path.append("/recordings")
-        urlComponents.path.append("/\(recording.id)")
-        urlComponents.path.append("/audio")
-        guard let url = urlComponents.url else {
-            print("Invalid url")
-            return
-        }
-        var urlRequest = URLRequest(url: url)
-        urlRequest.httpMethod = "POST"
-        urlRequest.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
-        
-        // TODO: stream insteaf of loading all in memory (check it does load in memory)
-        urlRequest.httpBody = try Data(contentsOf: recording.fileURL)
-        
-        // Should do a get before post (or use option, or can I use ETag or something like that ?)
-        print("pushing audio...")
-        let (data, response) = try await URLSession.shared.data (for: urlRequest)
-        print(response)
-        print(String(data: data, encoding: .utf8))
+        let url = try recordingURL(recording, suffix: "/audio")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try Data(contentsOf: recording.fileURL)
+        let _ = try await URLSession.shared.data(for: request)
     }
 }
-
-enum RecordingAPIError: Error {
-    case generic
-}
-

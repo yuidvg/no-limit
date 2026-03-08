@@ -8,14 +8,11 @@
 import SwiftUI
 
 struct WearableDeviceHeaderView: View {
-    
+
     @ObservedObject var wearable: WearableDevice
-    
+
     private var batterySymbolName: String {
-        if let w = wearable as? BatteryInformation {
-            return symbolNameFor(batteryLevel: w.batteryLevel)
-        }
-        return "exclamationmark.octagon"
+        (wearable as? BatteryInformation).map { symbolNameFor(batteryLevel: $0.batteryLevel) } ?? "exclamationmark.octagon"
     }
 
     var body: some View {

@@ -21,20 +21,8 @@ class Recording: Identifiable {
     var duration_: Double?
     
     var duration: Duration? {
-        get {
-            if let seconds = duration_ {
-                return Duration.seconds(seconds)
-            } else {
-                return nil
-            }
-        }
-        set {
-            if let d = newValue {
-                duration_ = d.inSeconds
-            } else {
-                duration_ = nil
-            }
-        }
+        get { duration_.map { Duration.seconds($0) } }
+        set { duration_ = newValue?.inSeconds }
     }
 
     @Transient var fileURL: URL {
@@ -59,34 +47,25 @@ class Recording: Identifiable {
     }
     
     func readInfo() {
-        if let file = try? AVAudioFile(forReading: fileURL) {
-            duration = Duration.seconds(Double(file.length) / file.fileFormat.sampleRate)
-        }
+        duration = (try? AVAudioFile(forReading: fileURL)).map { Duration.seconds(Double($0.length) / $0.fileFormat.sampleRate) }
     }
     
     func startRecording(usingCodec codec: Codec) -> Bool {
         self.codec = codec
-        audioFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: codec.sampleRate, channels: 1, interleaved: false)
-        
-        let recordingFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: codec.sampleRate, channels: 1, interleaved: false)
-        guard let recordingFormat else { return false }
+        guard let recordingFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: codec.sampleRate, channels: 1, interleaved: false) else { return false }
         recordingFile = try? AVAudioFile(forWriting: fileURL, settings: recordingFormat.settings, commonFormat: .pcmFormatInt16, interleaved: false)
         return recordingFile != nil
     }
     
     func append(packets: [AudioPacket]) {
-        if let recordingFile, let codec {
-            do {
-                var decodedDataBlock = Data()
-                for packet in packets {
-                    try decodedDataBlock.append(codec.decode(data: packet.packetData))
-                }
-                let pcmBuffer = try codec.pcmBuffer(decodedData: decodedDataBlock)
-                try recordingFile.write(from: pcmBuffer)
-            } catch {
-                print(error.localizedDescription)
+        guard let recordingFile, let codec else { return }
+        do {
+            let decodedDataBlock = try packets.reduce(Data()) { acc, packet in
+                try acc + codec.decode(data: packet.packetData)
             }
-        }
+            let pcmBuffer = try codec.pcmBuffer(decodedData: decodedDataBlock)
+            try recordingFile.write(from: pcmBuffer)
+        } catch { }
     }
 
     func closeRecording() {
@@ -140,11 +119,11 @@ extension Duration {
 }
 
 struct RecordingDTO: Codable {
-    var id: String
-    var filename: String
-    var name: String
-    var comment: String
-    var timestamp: Date
+    let id: String
+    let filename: String
+    let name: String
+    let comment: String
+    let timestamp: Date
 }
 
 extension Recording {

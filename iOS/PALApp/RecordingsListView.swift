@@ -10,10 +10,10 @@ import SwiftUI
 
 struct RecordingsListView: View {
     @ObservedObject var recordingManager: RecordingManager
-    
+
     @Query(sort: \Recording.timestamp) var recordings: [Recording]
     @Environment(\.modelContext) var modelContext
-    
+
     var body: some View {
         List {
             ForEach(recordings) { recording in
@@ -25,12 +25,10 @@ struct RecordingsListView: View {
             RecordingView(recording: recording)
         }
     }
-    
+
     func removeRecordings(_ indexSet: IndexSet) {
-        for index in indexSet {
-            let recording = recordings[index]
-            recordingManager.removeRecording(modelContext: modelContext, recording: recording)
-        }
+        indexSet.map { recordings[$0] }
+            .forEach { recordingManager.removeRecording(modelContext: modelContext, recording: $0) }
     }
 }
 

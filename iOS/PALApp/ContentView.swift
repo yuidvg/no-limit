@@ -7,8 +7,11 @@
 
 import SwiftData
 import SwiftUI
+import os
 
 struct ContentView: View {
+    private let log = Logger(subsystem: "be.nelcea.PALApp", category: "ContentView")
+
     @Environment(\.modelContext) var modelContext
 
     @StateObject var recordingManager = RecordingManager()
@@ -18,45 +21,26 @@ struct ContentView: View {
     @State var wearable: WearableDevice?
 
     @State var isShowingSettings = false
-    
+
     @Query var devices: [UserDevice]
     @State var isSelectingDevice = false
 
     var body: some View {
         NavigationStack {
             VStack {
-                
+
                 // TODO: have this in a private view
                 // TODO: have row more stable, format / icon locations should be identical irrelevant of state, going a bit all over the place
-                
-                if selectedDevice != nil {
+
+                if let selectedDevice {
                     HStack {
-                        Text(selectedDevice!.name)
+                        Text(selectedDevice.name)
                             .font(.title3)
                             .padding(.trailing, 20)
                         if let wearable {
                             WearableDeviceHeaderView(wearable: wearable)
                         } else {
-                            if bleManager.status == .connecting {
-                                ProgressView()
-                                    .padding(.trailing, 30)
-                                Button() {
-                                    bleManager.stopConnecting()
-                                } label: {
-                                    Image(systemName: "stop.circle")
-                                }
-                            } else {
-                                ZStack {
-                                    ProgressView().hidden()
-                                    Image(systemName: "wifi.slash")
-                                }
-                                .padding(.trailing, 30)
-                                Button() {
-                                    bleManager.reconnect(to: selectedDevice!.deviceIdentifier)
-                                } label: {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                            }
+                            deviceStatusView
                         }
                         if devices.count > 1 {
                             Button() {
@@ -102,13 +86,9 @@ struct ContentView: View {
             List {
                 ForEach(devices) { device in
                     Button() {
-                        do {
-                            let configuration = try getOrCreateConfiguration(modelContext: modelContext)
-                            configuration.selectedDevice = device
-                            checkSelectedDeviceFromConfiguration()
-                        } catch {
-                            print(error.localizedDescription)
-                        }
+                        guard let configuration = try? getOrCreateConfiguration(modelContext: modelContext) else { return }
+                        configuration.selectedDevice = device
+                        checkSelectedDeviceFromConfiguration()
                         isSelectingDevice = false
                     } label: {
                         HStack {
@@ -124,53 +104,66 @@ struct ContentView: View {
             .presentationDetents([.medium])
         }
         .onChange(of: bleManager.status) {
-            if bleManager.status == .linked {
-                if let device = bleManager.connectedDevice {
+            switch bleManager.status {
+            case .linked:
+                bleManager.connectedDevice.map { device in
                     wearable = device
                     recordingManager.wearable = wearable
                 }
-            } else if bleManager.status == .disconnected {
-                if wearable != nil {
+            case .disconnected:
+                wearable.map { _ in
                     recordingManager.stopRecording(modelContext: modelContext)
                     wearable = nil
                     recordingManager.wearable = nil
                     checkSelectedDeviceFromConfiguration()
                 }
-            } else if bleManager.status == .on {
+            case .on:
                 checkSelectedDeviceFromConfiguration()
+            default:
+                break
             }
         }
         .onAppear() {
             checkSelectedDeviceFromConfiguration()
         }
     }
-    
-    private func checkSelectedDeviceFromConfiguration() {
-        do {
-            let configuration = try getOrCreateConfiguration(modelContext: modelContext)
-            if let newDevice = configuration.selectedDevice {
-                if let oldDevice = selectedDevice {
-                    if newDevice != oldDevice {
-                        disconnect()
-                        selectDevice(newDevice)
-                    }
-                } else {
-                    selectDevice(newDevice)
-                }
-            } else {
-                selectedDevice = nil
-                disconnect()
-            }
-        } catch {
-            print(error.localizedDescription)
+
+    @ViewBuilder
+    private var deviceStatusView: some View {
+        let isConnecting = bleManager.status == .connecting
+        ZStack {
+            ProgressView()
+                .opacity(isConnecting ? 1 : 0)
+            Image(systemName: "wifi.slash")
+                .opacity(isConnecting ? 0 : 1)
+        }
+        .padding(.trailing, 30)
+        Button() {
+            isConnecting
+                ? bleManager.stopConnecting()
+                : bleManager.reconnect(to: selectedDevice!.deviceIdentifier)
+        } label: {
+            Image(systemName: isConnecting ? "stop.circle" : "arrow.clockwise")
         }
     }
-    
+
+    private func checkSelectedDeviceFromConfiguration() {
+        guard let configuration = try? getOrCreateConfiguration(modelContext: modelContext) else { return }
+        guard let newDevice = configuration.selectedDevice else {
+            selectedDevice = nil
+            disconnect()
+            return
+        }
+        guard newDevice != selectedDevice else { return }
+        selectedDevice.map { _ in disconnect() }
+        selectDevice(newDevice)
+    }
+
     private func selectDevice(_ newDevice: UserDevice) {
         selectedDevice = newDevice
         bleManager.reconnect(to: newDevice.deviceIdentifier)
     }
-    
+
     private func disconnect() {
         bleManager.disconnect()
         wearable = nil

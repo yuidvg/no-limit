@@ -9,14 +9,14 @@ import Foundation
 import CoreBluetooth
 
 class WearableDevice: ObservableObject {
-    
+
     typealias DeviceReference = String
-    
-    var name: String
-    var bleManager: BLEManager
-    var id = UUID()
+
+    let name: String
+    let bleManager: BLEManager
+    let id = UUID()
     @Published var status = WearableDeviceStatus.error(message: "Not initialized")
-    
+
     required init(bleManager: BLEManager, name: String) {
         self.bleManager = bleManager
         self.name = name
@@ -30,13 +30,13 @@ class WearableDevice: ObservableObject {
 
 struct WearableDeviceConfiguration {
     /// Name of the device itself (not the individual instance)
-    var reference: WearableDevice.DeviceReference
-    
+    let reference: WearableDevice.DeviceReference
+
     /// UUID of service that identifies the device when scanning for BLE peripherals
-    var scanServiceUUID: CBUUID
-    
+    let scanServiceUUID: CBUUID
+
     /// UUID of characterstics for which it wants a notification (from the start)
-    var notifyCharacteristicsUUIDs: [CBUUID]
+    let notifyCharacteristicsUUIDs: [CBUUID]
 }
 
 enum WearableDeviceStatus {
@@ -60,15 +60,16 @@ protocol AudioRecordingDevice {
 
 }
 
-class AudioPacket {
-    var packetData = Data()
-    var packetNumber: UInt16
-    
-    init(packetNumber: UInt16) {
+struct AudioPacket {
+    let packetNumber: UInt16
+    let packetData: Data
+
+    init(packetNumber: UInt16, packetData: Data = Data()) {
         self.packetNumber = packetNumber
+        self.packetData = packetData
     }
 
-    func append(data: Data) {
-        packetData.append(data)
+    func appending(data: Data) -> AudioPacket {
+        AudioPacket(packetNumber: packetNumber, packetData: packetData + data)
     }
 }

@@ -9,7 +9,7 @@ import SwiftUI
 
 struct EditUserDeviceView: View {
     @Environment(\.dismiss) var dismiss
-    
+
     @Binding var userDevice: UserDevice?
     @State private var deviceName = ""
 
@@ -28,9 +28,7 @@ struct EditUserDeviceView: View {
                     .buttonStyle(.bordered)
                     Spacer()
                     Button("Confirm") {
-                        if let userDevice {
-                            userDevice.name = deviceName
-                        }
+                        userDevice?.name = deviceName
                         userDevice = nil
                         dismiss()
                     }

@@ -23,10 +23,8 @@ class AudioPlayer: NSObject, ObservableObject {
             player?.currentTime ?? 0.0
         }
         set {
-            guard newValue >= 0 && newValue <= self.totalTime else {
-                return
-            }
-            self.player?.currentTime = newValue
+            let clamped = min(max(newValue, 0), totalTime)
+            self.player?.currentTime = clamped
             objectWillChange.send()
         }
     }
@@ -37,24 +35,20 @@ class AudioPlayer: NSObject, ObservableObject {
     
     func load(recording: Recording) {
         player = try? AVAudioPlayer(contentsOf: recording.fileURL)
-        if let player {
-            player.delegate = self
-            player.prepareToPlay()
+        player.map { p in
+            p.delegate = self
+            p.prepareToPlay()
             objectWillChange.send()
         }
     }
     
     func playOrPause() {
-        if playing {
-            stop()
-        } else {
-            play()
-        }
+        playing ? stop() : play()
     }
     
     private func play() {
-        if let player {
-            player.play()
+        player.map { p in
+            p.play()
             playing = true
             refreshTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true, block: { [self] _ in
                 Task { @MainActor in
@@ -90,18 +84,15 @@ extension AudioPlayer: AVAudioPlayerDelegate {
 
 extension AudioPlayer {
     var currentTimeAsString: String {
-        if player == nil { return "" }
-        return timeAsString(time: currentTime)
+        player.map { _ in timeAsString(time: currentTime) } ?? ""
     }
-    
+
     var totalTimeAsString: String {
-        if player == nil { return "" }
-        return timeAsString(time: totalTime)
+        player.map { _ in timeAsString(time: totalTime) } ?? ""
     }
-    
+
     var remainingTimeAsString: String {
-        if player == nil { return "" }
-        return "-\(timeAsString(time: totalTime - currentTime))"
+        player.map { _ in "-\(timeAsString(time: totalTime - currentTime))" } ?? ""
     }
 
     private func timeAsString(time: TimeInterval) -> String {

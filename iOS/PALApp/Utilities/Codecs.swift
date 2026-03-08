@@ -8,8 +8,6 @@
 import AVFoundation
 import Opus
 
-// TODO: Can we have some automated tests ?
-
 enum CodecError: Error {
     case invalidAudioFormat
     case audioBufferCreationError
@@ -118,12 +116,7 @@ struct OpusCodec: Codec {
     }
     
     func decode(data: Data) throws -> Data {
-        do {
-            return try opusDecoder.decodeToData(data)
-        } catch {
-            print(error.localizedDescription)
-            throw CodecError.audioBufferCreationError
-        }
+        try opusDecoder.decodeToData(data)
     }
 }
 

@@ -7,23 +7,26 @@
 
 import SwiftData
 import SwiftUI
+import os
 
 struct SettingsView: View {
+    private let log = Logger(subsystem: "be.nelcea.PALApp", category: "SettingsView")
+
     @ObservedObject var bleManager: BLEManager
-    
+
     @Binding var isShowingSettings: Bool
-    
+
     @State private var settingScrens: [SettingScreen] = []
-    
+
     @State private var selectedDevice: UserDevice?
     @State private var editedDevice: UserDevice?
-    
+
     @State private var serverName = ""
     @Environment(\.modelContext) var modelContext
     @Query var devices: [UserDevice]
-    
+
     @StateObject var recordingManager = RecordingManager()
-    
+
     var body: some View {
         NavigationStack(path: $settingScrens) {
             List {
@@ -45,37 +48,33 @@ struct SettingsView: View {
                 Section {
                     Button("Add", action: addDevice)
                 }
-                
+
                 // Should display a list of devices
                 // And have a button to add a device -> starts scanning for devices
                 // Once user has selected a device, option for user to name it
                 // In list, user should be able to delete/forget device and also to edit its name
-                
+
                 Section {
                     Button("Sync DB") {
                         // Should only add, never delete
                         recordingManager.syncDatabase(modelContext: modelContext)
-                        
+
                         // TODO: display list of added recordings
-                        
+
                     }
                     Button("List recordings") {
                         recordingManager.listRecordings(modelContext: modelContext)
                     }
                 }
-                
+
                 Section {
                     #if os(iOS)
                     TextField("Server name", text: $serverName)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .onSubmit {
-                            do {
-                                let configuration = try getOrCreateConfiguration(modelContext: modelContext)
-                                configuration.serverName = serverName
-                            } catch {
-                                print(error.localizedDescription)
-                            }
+                            guard let configuration = try? getOrCreateConfiguration(modelContext: modelContext) else { return }
+                            configuration.serverName = serverName
                         }
                     #else
                     TextField("Server name", text: $serverName)
@@ -108,28 +107,17 @@ struct SettingsView: View {
                 }
             }
             .onChange(of: selectedDevice) {
-                if let device = selectedDevice {
-                    modelContext.insert(device)
-                    selectedDevice = nil
-                    do {
-                        let configuration = try getOrCreateConfiguration(modelContext: modelContext)
-                        if configuration.selectedDevice == nil {
-                            configuration.selectedDevice = device
-                        }
-                    } catch {
-                        print(error.localizedDescription)
-                    }
-                }
+                guard let device = selectedDevice else { return }
+                modelContext.insert(device)
+                selectedDevice = nil
+                guard let configuration = try? getOrCreateConfiguration(modelContext: modelContext) else { return }
+                guard configuration.selectedDevice == nil else { return }
+                configuration.selectedDevice = device
             }
             .task {
-                do {
-                    let configuration = try getOrCreateConfiguration(modelContext: modelContext)
-                    
-                    Task { @MainActor in
-                        serverName = configuration.serverName ?? ""
-                    }
-                } catch {
-                    print(error.localizedDescription)
+                guard let configuration = try? getOrCreateConfiguration(modelContext: modelContext) else { return }
+                Task { @MainActor in
+                    serverName = configuration.serverName ?? ""
                 }
             }
         }
@@ -143,53 +131,33 @@ struct SettingsView: View {
     func addDevice() {
         settingScrens = [.addDevice]
     }
-    
+
     func deleteDevice(_ indexSet: IndexSet) {
-        for index in indexSet {
-            let device = devices[index]
+        indexSet.map { devices[$0] }.forEach { device in
             modelContext.delete(device)
-            do {
-                let configuration = try getOrCreateConfiguration(modelContext: modelContext)
-                if configuration.selectedDevice == device {
-                    bleManager.disconnect()
-                    if let otherDevice = devices.first(where: { $0 != device } ) {
-                        configuration.selectedDevice = otherDevice
-                    } else {
-                        configuration.selectedDevice = nil
-                    }
-                }
-            } catch {
-                print(error.localizedDescription)
+            guard let configuration = try? getOrCreateConfiguration(modelContext: modelContext) else { return }
+            guard configuration.selectedDevice == device else { return }
+            bleManager.disconnect()
+            configuration.selectedDevice = devices.first { $0 != device }
+        }
+    }
+
+    func pushToServer() {
+        guard let recordings = try? modelContext.fetch(FetchDescriptor<Recording>()) else { return }
+        let recordingsAPI = RecordingsAPI(serverName: serverName)
+
+        Task {
+            for recording in recordings {
+                let recordingExists = try await recordingsAPI.doesRecordingExistOnServer(recording: recording)
+                guard !recordingExists else { continue }
+                try await recordingsAPI.pushRecording(recording: recording)
+
+                let audioExists = try await recordingsAPI.doesAudioExistOnServer(recording: recording)
+                guard !audioExists else { continue }
+                try await recordingsAPI.pushAudio(recording: recording)
             }
         }
     }
-    
-    func pushToServer() {
-        print("Push to server")
-        do {
-            let descriptor = FetchDescriptor<Recording>()
-            let recordings = try modelContext.fetch(descriptor)
-            
-            let recordingsAPI = RecordingsAPI(serverName: serverName)
-            
-            Task {
-                for recording in recordings {
-                    let recordingExists = try await recordingsAPI.doesRecordingExistOnServer(recording: recording)
-                    if !recordingExists {
-                        print("Pushing \(recording.name)")
-                        try await recordingsAPI.pushRecording(recording: recording)
-                        
-                    }
-                    let audioExists = try await recordingsAPI.doesAudioExistOnServer(recording: recording)
-                    if !audioExists {
-                        try await recordingsAPI.pushAudio(recording: recording)
-                    }
-                }
-            }
-        } catch {
-            print(error.localizedDescription)
-        }
-    }   
 }
 
 #Preview {

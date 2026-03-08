@@ -11,12 +11,10 @@ import SwiftData
 func getOrCreateConfiguration(modelContext: ModelContext) throws -> Configuration {
     var descriptor = FetchDescriptor<Configuration>()
     descriptor.fetchLimit = 1
-    let configurations = try modelContext.fetch(descriptor)
-    if let configuration = configurations.first {
-        return configuration
-    } else {
-        let configuration = Configuration()
-        modelContext.insert(configuration)
-        return configuration
-    }
+    let existing = try modelContext.fetch(descriptor).first
+    return existing ?? {
+        let config = Configuration()
+        modelContext.insert(config)
+        return config
+    }()
 }

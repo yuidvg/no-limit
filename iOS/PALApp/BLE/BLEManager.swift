@@ -45,55 +45,42 @@ class BLEManager : NSObject, ObservableObject {
     private var peripheralToConnect: CBPeripheral?
 
     func reconnect(to: UUID) {
-        if manager == nil {
-            manager = CBCentralManager(delegate: self, queue: nil)
-        }
+        manager = manager ?? CBCentralManager(delegate: self, queue: nil)
         uuidToConnect = to
-        if let manager, manager.state == .poweredOn {
-            forceConnect()
-        }
+        guard let manager, manager.state == .poweredOn else { return }
+        forceConnect()
     }
-    
+
     func stopConnecting() {
-        if let manager, let peripheralToConnect {
-            manager.cancelPeripheralConnection(peripheralToConnect)
-        }
+        guard let manager, let peripheralToConnect else { return }
+        manager.cancelPeripheralConnection(peripheralToConnect)
     }
-    
+
     func disconnect() {
-        if let manager, let peripheral {
-            manager.cancelPeripheralConnection(peripheral)
-        }
+        guard let manager, let peripheral else { return }
+        manager.cancelPeripheralConnection(peripheral)
     }
-    
+
     func setNotify(enabled: Bool, forCharacteristics characteristicId: CBUUID) {
-        if let peripheral, let characteritic = characteristicsRegistry[characteristicId] {
-            peripheral.setNotifyValue(enabled, for: characteritic)
-        }
+        guard let peripheral, let characteristic = characteristicsRegistry[characteristicId] else { return }
+        peripheral.setNotifyValue(enabled, for: characteristic)
     }
-    
-    /// Force connection to a peripheral irrelevant of the power state of the manager, will result in error if not powered on
+
     private func forceConnect() {
-        if let manager, let uuid = uuidToConnect {
-            if let p = manager.retrievePeripherals(withIdentifiers: [uuid]).first {
-                peripheralToConnect = p
-                status = .connecting
-                manager.connect(p, options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey: true])
-                // connect do not timeout, need to explicitly cancel it
-            }
-            uuidToConnect = nil
-        }
+        guard let manager, let uuid = uuidToConnect,
+              let p = manager.retrievePeripherals(withIdentifiers: [uuid]).first else { return }
+        peripheralToConnect = p
+        status = .connecting
+        manager.connect(p, options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey: true])
+        uuidToConnect = nil
     }
 }
 
 extension BLEManager : CBCentralManagerDelegate {
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        status = (central.state == .poweredOn ? .on : .off)
-
-        if central.state == .poweredOn && uuidToConnect != nil {
-            forceConnect()
-        }
+        status = central.state == .poweredOn ? .on : .off
+        let _ = (central.state == .poweredOn && uuidToConnect != nil) ? forceConnect() : ()
     }
     
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -106,63 +93,48 @@ extension BLEManager : CBCentralManagerDelegate {
     
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, timestamp: CFAbsoluteTime, isReconnecting: Bool, error: (any Error)?) {
         log.info("Did disconnect \(peripheral), isReconnecting \(isReconnecting)")
-        if let error {
-            log.info("\(error.localizedDescription)")
-        }
+        error.map { log.info("\($0.localizedDescription)") }
         connectedDevice = nil
         characteristicsRegistry.removeAll()
         servicesRegistry.removeAll()
         self.peripheral = nil
         status = .disconnected
-        
-        /*
-         Did disconnect <CBPeripheral: 0x301d20410, identifier = CDB4FE3D-F827-2E5E-BCE0-39FAA839BD8E, name = Friend, mtu = 23, state = disconnected>
-         The connection has timed out unexpectedly.
-         */
     }
 
 }
 
 extension BLEManager : CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
-        if let services = peripheral.services {
-            for service in services {
-                if let wearable = deviceRegistry.deviceTypeForService(uuid: service.uuid) {
-                    connectedDevice = wearable.init(bleManager: self, name: peripheral.name ?? peripheral.identifier.uuidString)
-                    status = .linked
-                }
-            }
-            
-            for service in services {
-                log.debug("Discovered service \(service)")
-                servicesRegistry[service.uuid] = service
-                peripheral.discoverCharacteristics(nil, for: service)
-            }
+        guard let services = peripheral.services else { return }
+
+        let matchedDeviceType = services.compactMap { deviceRegistry.deviceTypeForService(uuid: $0.uuid) }.first
+        matchedDeviceType.map { type in
+            connectedDevice = type.init(bleManager: self, name: peripheral.name ?? peripheral.identifier.uuidString)
+            status = .linked
+        }
+
+        services.forEach { service in
+            log.debug("Discovered service \(service)")
+            servicesRegistry[service.uuid] = service
+            peripheral.discoverCharacteristics(nil, for: service)
         }
     }
-    
+
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?) {
-        if let characteristics = service.characteristics {
-            for c in characteristics {
-                characteristicsRegistry[c.uuid] = c
-                log.debug("Discovered characteristic \(c)")
-                if let connectedDevice {
-                    if type(of: connectedDevice).deviceConfiguration.notifyCharacteristicsUUIDs.contains(c.uuid) {
-                        log.debug("Asking for notifications")
-                        peripheral.setNotifyValue(true, for: c)
-                        peripheral.readValue(for: c)
-                    } else {
-                        peripheral.readValue(for: c)
-                    }
-                }
-            }
+        guard let characteristics = service.characteristics else { return }
+
+        characteristics.forEach { c in
+            characteristicsRegistry[c.uuid] = c
+            log.debug("Discovered characteristic \(c)")
+
+            let shouldNotify = connectedDevice.map { type(of: $0).deviceConfiguration.notifyCharacteristicsUUIDs.contains(c.uuid) } ?? false
+            let _ = shouldNotify ? peripheral.setNotifyValue(true, for: c) : ()
+            peripheral.readValue(for: c)
         }
     }
-    
+
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?) {
-        if let v = characteristic.value {
-            valueChanges.send((characteristic.uuid, v))
-        }
+        characteristic.value.map { valueChanges.send((characteristic.uuid, $0)) }
     }
 
 }

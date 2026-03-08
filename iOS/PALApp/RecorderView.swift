@@ -10,7 +10,7 @@ import SwiftUI
 
 struct RecorderView: View {
     @Environment(\.modelContext) var modelContext
-    
+
     @ObservedObject var bleManager: BLEManager
     @ObservedObject var wearable: WearableDevice
     var device: AudioRecordingDevice {
@@ -26,11 +26,7 @@ struct RecorderView: View {
         case .ready:
             HStack {
                 Button() {
-                    if device.isRecording {
-                        stopRecording()
-                    } else {
-                        startRecording()
-                    }
+                    device.isRecording ? stopRecording() : startRecording()
                 } label: {
                     RecordingButton(isRecording: device.isRecording)
                 }
@@ -41,12 +37,12 @@ struct RecorderView: View {
             Text(message)
         }
     }
-    
+
     private func startRecording() {
         recordingManager.startRecording()
         stopwatch.start()
     }
-    
+
     private func stopRecording() {
         stopwatch.stop()
         recordingManager.stopRecording(modelContext: modelContext)
@@ -54,9 +50,9 @@ struct RecorderView: View {
 }
 
 struct RecordingButton: View {
-    
+
     var isRecording: Bool
-    
+
     var body: some View {
         ZStack {
             Color.gray
@@ -71,7 +67,7 @@ struct RecordingButton: View {
                 .clipShape(isRecording ? AnyShape(RoundedRectangle(cornerRadius: 5)) : AnyShape(Circle()))
         }
     }
-    
+
 }
 
 

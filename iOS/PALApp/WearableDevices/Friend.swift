@@ -66,34 +66,34 @@ class Friend : WearableDevice, BatteryInformation, AudioRecordingDevice {
     private func audioCharacteristicUpdated(data: Data) {
         log.debug("Received packet of size \(data.count)")
         guard data.count >= 3 else {
-            log.warning("### Received a packet of size \(data.count)")
+            log.warning("Received a packet of size \(data.count)")
             return
         }
-        
-        // Starts at 0 on first notification, continues the sequence after a pause but I have seen a small gap
+
         let packetNumber = UInt16(littleEndian: data.withUnsafeBytes { $0.load(as: UInt16.self) })
-        // Starts at 0
-        let index = UInt8(littleEndian: data.advanced(by: 2).withUnsafeBytes {$0.load(as: UInt8.self) })
-        
+        let index = UInt8(littleEndian: data.advanced(by: 2).withUnsafeBytes { $0.load(as: UInt8.self) })
+        let payload = data.advanced(by: 3)
+
         log.debug("Packet number \(packetNumber)")
         log.debug("Index \(index)")
-        
-        do {
-            try packetCounter.checkPacketNumber(packetNumber)
-        } catch {
-            log.warning("### Error, missing packet")
-        }
 
-        if index == 0 {
-            // Only flush if we're starting a new packet, otherwise we would split between packet content
-            if packetsBuffer.count == 100 {
-                flushRecordingBuffer()
-            }
-            packetsBuffer.append(AudioPacket(packetNumber: packetNumber))
-        }
-        if let packet = packetsBuffer.last {
-            packet.append(data: data.advanced(by: 3))
-        }
+        do { try packetCounter.checkPacketNumber(packetNumber) }
+        catch { log.warning("Missing packet") }
+
+        // index == 0 means start of new audio packet
+        let _ = index == 0
+            ? startNewPacket(packetNumber: packetNumber, payload: payload)
+            : appendToCurrentPacket(payload: payload)
+    }
+
+    private func startNewPacket(packetNumber: UInt16, payload: Data) {
+        let _ = packetsBuffer.count >= 100 ? flushRecordingBuffer() : ()
+        packetsBuffer.append(AudioPacket(packetNumber: packetNumber, packetData: payload))
+    }
+
+    private func appendToCurrentPacket(payload: Data) {
+        guard let last = packetsBuffer.last else { return }
+        packetsBuffer[packetsBuffer.count - 1] = last.appending(data: payload)
     }
     
     private func audioCodecCharacteristicUpdated(data: Data) {
@@ -111,12 +111,10 @@ class Friend : WearableDevice, BatteryInformation, AudioRecordingDevice {
     
     func start(recording: Recording) {
         self.recording = recording
-
         guard let audioCodec = try? codec?.codec else { return }
-        if recording.startRecording(usingCodec: audioCodec) {
-            isRecording = true
-            bleManager.setNotify(enabled: true, forCharacteristics: Friend.audioCharacteristicUUID)
-        }
+        guard recording.startRecording(usingCodec: audioCodec) else { return }
+        isRecording = true
+        bleManager.setNotify(enabled: true, forCharacteristics: Friend.audioCharacteristicUUID)
     }
     
     func stopRecording() {

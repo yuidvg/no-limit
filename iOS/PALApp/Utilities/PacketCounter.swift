@@ -11,11 +11,9 @@ struct PacketCounter {
     private var lastPacketNumber: UInt16?
     
     mutating func checkPacketNumber(_ packetNumber: UInt16) throws {
-        if let lpn = lastPacketNumber {
-            let packetNumberToCheck = (lpn == UInt16.max) ? 0 : lpn + 1
-            if packetNumber != packetNumberToCheck {
-                throw PacketCounterError.invalidSequenceNumber
-            }
+        let expected = lastPacketNumber.map { $0 == UInt16.max ? 0 : $0 + 1 }
+        guard expected == nil || expected == packetNumber else {
+            throw PacketCounterError.invalidSequenceNumber
         }
         lastPacketNumber = packetNumber
     }
