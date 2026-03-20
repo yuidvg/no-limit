@@ -262,11 +262,39 @@ private(set) var storageSyncManager: StorageSyncManager?
 
 ---
 
-## Phase 4: 常時録音 — データ消失ゼロへ
+## Phase 4: 信頼性強化 ✅ (実装済)
 
 ### Overview
 
-**核心的な発見**: Omi ファームウェアは BLE 接続中かつ Audio CCC OFF の場合、新規音声を**ドロップ**する（SD にも BLE にも行かない）。現在の実装では sync 中に録音ボタンを押さないと音声が消失する。
+Heartbeat、タイムアウト、エラー回復、同期完了後の SD カードクリアを実装した。
+
+### 実装状態
+
+| 項目 | 状態 | 備考 |
+|------|------|------|
+| 4.1 Heartbeat 送信 (80 blocks ごと) | ✅ 実装済・テスト済 | SyncEffect.sendHeartbeat |
+| 4.2 UserDefaults offset 永続化 | **スキップ** | firmware heartbeat checkpoint で十分 |
+| 4.3 転送完了 → DELETE | ✅ コード追加済 | executeEffects 内で tearDown 前に送信。未テスト |
+| 4.4a Info read でサイズ 0 → skip | ✅ | controlActions に `4: .terminal(.completed)` |
+| 4.4b READ 後 10 秒データなし → timeout | ✅ コード追加済 | DispatchQueue.main.asyncAfter。未テスト |
+| 4.4c 途中 BLE 切断 → 再接続再開 | ✅ テスト済 | handleReconnect が stale sync を tearDown → 再開 |
+| 4.4d 不正 TLV → スキップ | ✅ テスト済 | compactMap + skipped count ログ (~0.2%) |
+| 4.4e DELETE 失敗 → ログのみ | ✅ | fire-and-forget |
+
+### アーキテクチャ上の発見（Phase 4 実装中に判明）
+
+- **BLEManager の `.linked` タイミング修正**: `didDiscoverServices` → `didDiscoverCharacteristicsFor` 完了後に移動。全 characteristic 登録保証。
+- **`.disconnected` の SwiftUI 可視性修正**: `didDisconnectPeripheral` で `.connecting` への即時上書きを除去。
+- **StorageInfo 原子型**: 3 つの独立 `@Published` → `StorageInfo?` に統合。CombineLatest で willSet timing 問題を構造的に排除。
+- **Functional Core / Imperative Shell**: SyncAccumulator (immutable) + reduceSyncPacket (pure) + SyncEffect (ADT)。副作用の記述と実行を分離。
+
+---
+
+## Phase 5: 常時録音 — データ消失ゼロへ
+
+### Overview
+
+**Phase 4 実装中の核心的な発見**: Omi ファームウェアは BLE 接続中かつ Audio CCC OFF の場合、新規音声を**ドロップ**する（SD にも BLE にも行かない）。現在の実装では sync 中に録音ボタンを押さないと音声が消失する。
 
 Limitless Pendant の `audio → buffer → iPhone` モデルが理想だが、stock firmware では不可能（routing logic がハードコード）。stock firmware での最善策: **常に Audio CCC を ON にし、RecordingPipeline を自動起動** する。
 
@@ -280,15 +308,18 @@ Limitless Pendant の `audio → buffer → iPhone` モデルが理想だが、s
 
 ### Changes Required:
 
-#### 4.1 接続時に自動で Audio CCC ON + RecordingPipeline 起動
+#### 5.1 接続時に自動で Audio CCC ON + RecordingPipeline 起動
 
-`handleReconnect` で SD sync と同時に RecordingPipeline も自動起動する。
-ユーザーの録音ボタン操作を不要にする。
+`RecordingManager.handleReconnect` で pipeline がなければ自動生成。
+上位レイヤー (ContentView) は変更不要 — 常時録音ポリシーは RecordingManager に閉じる。
 
-**実験**: 接続 → Audio CCC 自動 ON → sync と同時に live stream も流れるか確認。
-既に Phase 3 テストで並走を確認済みだが、自動起動は未実装。
+```swift
+// RecordingManager.handleReconnect — 変更後:
+pipeline == nil ? startRecording() : pipeline?.resume()
+friend.enableAudioNotify()
+```
 
-#### 4.2 録音ボタンの意味の変更
+#### 5.2 録音ボタンの意味の変更
 
 Before: 録音ボタン = 「録音開始/停止」
 After: 録音ボタン = 不要（常時録音）。UI は状態表示のみ。
@@ -303,7 +334,7 @@ After: 録音ボタン = 不要（常時録音）。UI は状態表示のみ。
 
 ---
 
-## Phase 5: SD カードクリーンサイクル — 小量データで全工程検証
+## Phase 6: SD カードクリーンサイクル — 小量データで全工程検証
 
 ### Overview
 
@@ -337,7 +368,7 @@ After: 録音ボタン = 不要（常時録音）。UI は状態表示のみ。
 
 ---
 
-## Phase 6: バックグラウンド耐久テスト
+## Phase 7: バックグラウンド耐久テスト
 
 ### Overview
 
@@ -373,7 +404,7 @@ AVAudioSession keep-alive + bluetooth-central バックグラウンドモード�
 
 ---
 
-## Phase 7: ファームウェア改造 — Store-and-Forward の正しい実装
+## Phase 8: ファームウェア改造 — Store-and-Forward の正しい実装
 
 ### Overview
 
@@ -425,9 +456,9 @@ if (conn && is_subscribed) {
 
 ### 前提条件
 
-- Phase 5 (clean cycle) と Phase 6 (background) の結果次第で優先度が変わる
-- Phase 6 でバックグラウンドが 4 時間以上持つなら、firmware 改造の urgency は低い
-- Phase 6 で 24 分で死ぬなら、firmware 改造が最優先になる
+- Phase 6 (clean cycle) と Phase 7 (background) の結果次第で優先度が変わる
+- Phase 7 でバックグラウンドが 4 時間以上持つなら、firmware 改造の urgency は低い
+- Phase 7 で 24 分で死ぬなら、firmware 改造が最優先になる
 
 ### Success Criteria:
 
