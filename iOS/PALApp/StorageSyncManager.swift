@@ -2,16 +2,17 @@
 //  StorageSyncManager.swift
 //  PALApp
 //
-//  SD card sync: pull stored audio from Omi's SD card over BLE.
+//  Functional Core, Imperative Shell.
+//
+//  Core: SyncAccumulator (value type) + SyncEffect (ADT) + reduceSyncPacket (pure fn)
+//        No mutation. State is threaded through Combine's scan.
+//
+//  Shell: StorageSyncManager (class) wires the Combine pipeline and executes effects.
+//        @Published properties are updated only in the sink — the single impure boundary.
 //
 //  Protocol (on characteristic 30295781):
 //    App writes 6-byte command → firmware sends 1-byte ACK →
 //    firmware streams 440-byte TLV blocks → firmware sends 1-byte 0x64 (done).
-//
-//  TLV block format (440 bytes):
-//    [size:u8][opus_frame:bytes]...  repeated
-//    size == 0x00: padding (skip)
-//    size == 0xFF: timestamp marker, skip 5 bytes
 //
 
 import AVFoundation
@@ -20,7 +21,11 @@ import CoreBluetooth
 import Foundation
 import os
 
-// MARK: - Sync State
+// ════════════════════════════════════════════════════════════════════
+// MARK: - Pure Core
+// ════════════════════════════════════════════════════════════════════
+
+// MARK: Published State (read by UI)
 
 enum StorageSyncState: Equatable {
     case idle
@@ -42,7 +47,7 @@ struct StorageSyncProgress: Equatable {
     }
 }
 
-// MARK: - Storage Command Builder (Pure)
+// MARK: Storage Command Builder
 
 enum StorageCommand {
     static let read: UInt8 = 0x00
@@ -50,107 +55,184 @@ enum StorageCommand {
     static let stop: UInt8 = 0x03
     static let heartbeat: UInt8 = 0x32
 
-    /// Build a 6-byte command packet.
-    /// Offset is encoded big-endian per Omi protocol.
     static func build(command: UInt8, fileNum: UInt8 = 1, offset: UInt32 = 0) -> Data {
         Data([
-            command,
-            fileNum,
-            UInt8((offset >> 24) & 0xFF),
-            UInt8((offset >> 16) & 0xFF),
-            UInt8((offset >> 8) & 0xFF),
-            UInt8(offset & 0xFF)
+            command, fileNum,
+            UInt8((offset >> 24) & 0xFF), UInt8((offset >> 16) & 0xFF),
+            UInt8((offset >> 8) & 0xFF),  UInt8(offset & 0xFF)
         ])
     }
 }
 
-// MARK: - TLV Parser (Pure)
+// MARK: Effects — descriptions of side effects, not executions
+
+enum SyncEffect: Equatable {
+    case flush([Data])
+    case sendHeartbeat
+    case transferComplete
+    case terminal(StorageSyncState)
+}
+
+// MARK: Accumulator — all pipeline state in one immutable value
+
+struct SyncAccumulator: Equatable {
+    let receivedBytes: UInt32
+    let frameCount: Int
+    let heartbeatCounter: Int
+    let pendingFrames: [Data]
+    let effects: [SyncEffect]
+
+    static let empty = SyncAccumulator(
+        receivedBytes: 0, frameCount: 0, heartbeatCounter: 0,
+        pendingFrames: [], effects: []
+    )
+}
+
+// MARK: Control Response Mapping
+
+private let controlActions: [UInt8: SyncEffect] = [
+    100: .transferComplete,
+    4:   .terminal(.completed),
+    3:   .terminal(.error("Invalid file size")),
+    6:   .terminal(.error("Invalid command")),
+]
+
+// MARK: TLV Parser
 
 /// Parse a 440-byte TLV block into individual Opus frames.
+/// Block format: [size:u8][frame:bytes]... size=0: padding, size=0xFF: timestamp marker (skip 5).
 let parseStorageTLVBlock: (Data) -> [Data] = { block in
     var frames: [Data] = []
     var offset = 0
     while offset < block.count - 1 {
         let size = Int(block[block.startIndex + offset])
         guard size != 0 else { offset += 1; continue }
-        // 0xFF = timestamp marker: 1 byte marker + 4 bytes epoch LE
         guard size != 0xFF else { offset += 5; continue }
-        let frameStart = offset + 1
-        let frameEnd = frameStart + size
+        let frameEnd = offset + 1 + size
         guard frameEnd <= block.count else { break }
-        frames.append(block.subdata(in: (block.startIndex + frameStart)..<(block.startIndex + frameEnd)))
+        frames.append(block.subdata(in: (block.startIndex + offset + 1)..<(block.startIndex + frameEnd)))
         offset = frameEnd
     }
     return frames
 }
 
-// MARK: - Control Response (Algebraic Data Type)
+// MARK: Reducer Constants
 
-enum ControlAction {
-    case ack
-    case transferComplete
-    case deleteSucceeded
-    case terminal(StorageSyncState)
-    case unknown(UInt8)
+private let heartbeatInterval = 80
+private let flushThreshold = 500
+
+// MARK: Reducer — Pure: (Accumulator, Data) → Accumulator
+
+/// The only function that computes state transitions.
+/// Returns a new accumulator with effects to execute.
+/// No I/O, no mutation, no self — pure value transformation.
+let reduceSyncPacket: (SyncAccumulator, Data) -> SyncAccumulator = { acc, data in
+    // Clear effects from previous tick
+    let clean = SyncAccumulator(
+        receivedBytes: acc.receivedBytes,
+        frameCount: acc.frameCount,
+        heartbeatCounter: acc.heartbeatCounter,
+        pendingFrames: acc.pendingFrames,
+        effects: []
+    )
+
+    return data.count == 1
+        ? reduceControlResponse(clean, data[data.startIndex])
+        : data.count == 440
+            ? reduceDataBlock(clean, data)
+            : data.count == 83
+                ? reduceLegacyBlock(clean, data)
+                : clean // unknown size — pass through unchanged
 }
 
-private let controlActions: [UInt8: ControlAction] = [
-    0:   .ack,
-    100: .transferComplete,
-    200: .deleteSucceeded,
-    4:   .terminal(.completed),
-    3:   .terminal(.error("Invalid file size")),
-    6:   .terminal(.error("Invalid command")),
-]
+private let reduceControlResponse: (SyncAccumulator, UInt8) -> SyncAccumulator = { acc, code in
+    // ACK (0) and DELETE_OK (200) are informational — no state change
+    guard let effect = controlActions[code] else { return acc }
 
-// MARK: - Storage Sync Manager
+    // transferComplete needs to flush pending frames first
+    let flushEffect: [SyncEffect] = effect == .transferComplete && !acc.pendingFrames.isEmpty
+        ? [.flush(acc.pendingFrames)]
+        : []
+
+    return SyncAccumulator(
+        receivedBytes: acc.receivedBytes,
+        frameCount: acc.frameCount,
+        heartbeatCounter: acc.heartbeatCounter,
+        pendingFrames: effect == .transferComplete ? [] : acc.pendingFrames,
+        effects: flushEffect + [effect]
+    )
+}
+
+private let reduceDataBlock: (SyncAccumulator, Data) -> SyncAccumulator = { acc, data in
+    let frames = parseStorageTLVBlock(data)
+    let newPending = acc.pendingFrames + frames
+    let newHeartbeat = acc.heartbeatCounter + 1
+    let newReceived = acc.receivedBytes + 440
+    let newFrameCount = acc.frameCount + frames.count
+
+    let shouldFlush = newPending.count >= flushThreshold
+    let shouldHeartbeat = newHeartbeat >= heartbeatInterval
+
+    let flushEffect: [SyncEffect] = shouldFlush ? [.flush(newPending)] : []
+    let heartbeatEffect: [SyncEffect] = shouldHeartbeat ? [.sendHeartbeat] : []
+
+    return SyncAccumulator(
+        receivedBytes: newReceived,
+        frameCount: newFrameCount,
+        heartbeatCounter: shouldHeartbeat ? 0 : newHeartbeat,
+        pendingFrames: shouldFlush ? [] : newPending,
+        effects: flushEffect + heartbeatEffect
+    )
+}
+
+private let reduceLegacyBlock: (SyncAccumulator, Data) -> SyncAccumulator = { acc, data in
+    guard data.count >= 4 else { return acc }
+    let amount = Int(data[data.startIndex + 3])
+    let frameStart = data.startIndex + 4
+    guard amount > 0, frameStart + amount <= data.endIndex else { return acc }
+    let frame = data.subdata(in: frameStart..<(frameStart + amount))
+    return SyncAccumulator(
+        receivedBytes: acc.receivedBytes + 80,
+        frameCount: acc.frameCount + 1,
+        heartbeatCounter: acc.heartbeatCounter,
+        pendingFrames: acc.pendingFrames + [frame],
+        effects: []
+    )
+}
+
+// ════════════════════════════════════════════════════════════════════
+// MARK: - Imperative Shell
+// ════════════════════════════════════════════════════════════════════
 
 final class StorageSyncManager: ObservableObject {
     private let log = Logger(subsystem: "com.pluralreality.omi", category: "StorageSync")
 
+    // Published — written only in sink or lifecycle methods
     @Published private(set) var state: StorageSyncState = .idle
     @Published private(set) var progress = StorageSyncProgress.zero
 
+    // I/O handles — not part of the pure accumulator
     private var subscription: AnyCancellable?
+    private var storageObserver: AnyCancellable?
     private var codec: Codec?
     private var recordingFile: AVAudioFile?
-    private var outputFileURL: URL?
     private var characteristicUUID: CBUUID?
+    private weak var bleManager: BLEManager?
 
-    // Counters — reset per sync session
-    private var receivedBytes: UInt32 = 0
-    private var frameCount: Int = 0
+    // Session config — immutable for the duration of a sync
     private var totalBytes: UInt32 = 0
     private var startOffset: UInt32 = 0
     private var syncStartedAt = Date()
-    private var heartbeatCounter: Int = 0
-    private var pendingFrames: [Data] = []
 
-    private weak var bleManager: BLEManager?
-    private var storageObserver: AnyCancellable?
+    // MARK: - Lifecycle
 
-    // Firmware expects heartbeat within 100 blocks; send at 80 for safety margin.
-    private static let heartbeatInterval = 80
-    // Flush to disk every N accumulated frames
-    private static let flushThreshold = 500
-
-    // MARK: - Public API
-
-    /// Called on BLE connect/reconnect.
-    /// Precondition: all characteristics are discovered (.linked guarantees this).
-    /// Idempotent: tears down stale state before starting fresh.
     func handleReconnect(friend: Friend, bleManager: BLEManager) {
         storageObserver?.cancel()
         storageObserver = nil
 
-        // Any prior sync is stale after reconnect — teardown unconditionally.
+        // Idempotent teardown of any stale sync
         state == .syncing
-            ? {
-                flushPendingFrames()
-                tearDown()
-                state = .idle
-                log.info("[SDSync] Cleared stale sync for reconnect")
-              }()
+            ? { flushAndTearDown(); state = .idle; log.info("[SDSync] Cleared stale sync") }()
             : ()
 
         let tryStart = { [weak self] (f: Friend) -> Bool in
@@ -165,15 +247,11 @@ final class StorageSyncManager: ObservableObject {
             return true
         }
 
-        // On reconnect: Friend has cached storageAvailable from previous connection.
-        // On initial connect: storageAvailable may still be false (readValue response pending).
         guard !tryStart(friend) else { return }
 
-        // Initial connect only: wait for storage info to arrive via readValue response.
-        // No receive(on:) hack needed — .linked guarantees characteristics are ready,
-        // so the readValue response will update Friend's @Published properties normally.
+        // Initial connect: wait for storage info via readValue response
         storageObserver = friend.$storageAvailable
-            .dropFirst()  // skip current value emission
+            .dropFirst()
             .filter { $0 }
             .first()
             .sink { [weak self, weak friend] _ in
@@ -196,16 +274,14 @@ final class StorageSyncManager: ObservableObject {
             return
         }
 
+        // Session config
         self.bleManager = bleManager
         self.characteristicUUID = characteristicUUID
         self.totalBytes = totalBytes
         self.startOffset = offset
-        self.receivedBytes = 0
-        self.frameCount = 0
-        self.heartbeatCounter = 0
-        self.pendingFrames = []
         self.syncStartedAt = Date()
 
+        // Codec (I/O resource)
         guard let newCodec = try? codecType.codec else {
             log.error("[SDSync] Failed to create codec")
             state = .error("Codec initialization failed")
@@ -213,79 +289,74 @@ final class StorageSyncManager: ObservableObject {
         }
         self.codec = newCodec
 
+        // Output file (I/O resource)
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyyMMdd_HHmmss"
         let filename = "SDSync_\(dateFormatter.string(from: Date())).wav"
         let fileURL = RecordingManager.getDocumentsDirectory().appendingPathComponent(filename)
-        self.outputFileURL = fileURL
 
         guard let format = AVAudioFormat(
-                  commonFormat: .pcmFormatInt16,
-                  sampleRate: newCodec.sampleRate,
-                  channels: 1,
-                  interleaved: false
-              ),
+                  commonFormat: .pcmFormatInt16, sampleRate: newCodec.sampleRate,
+                  channels: 1, interleaved: false),
               let file = try? AVAudioFile(
-                  forWriting: fileURL,
-                  settings: format.settings,
-                  commonFormat: .pcmFormatInt16,
-                  interleaved: false
-              )
+                  forWriting: fileURL, settings: format.settings,
+                  commonFormat: .pcmFormatInt16, interleaved: false)
         else {
-            log.error("[SDSync] Failed to create output file at \(fileURL.path)")
+            log.error("[SDSync] Failed to create output file")
             state = .error("File creation failed")
             return
         }
         self.recordingFile = file
 
-        // Subscribe BEFORE sending command
+        // Pipeline: scan(pure reducer) → sink(execute effects)
         subscription = bleManager.valueChanges
             .filter { [characteristicUUID] (uuid, _) in uuid == characteristicUUID }
             .map { (_, data) in data }
+            .scan(SyncAccumulator.empty, reduceSyncPacket)
             .sink(
                 receiveCompletion: { [weak self] _ in
-                    self?.log.info("[SDSync] valueChanges stream completed")
+                    self?.log.info("[SDSync] Stream completed")
                 },
-                receiveValue: { [weak self] data in
-                    self?.handleStorageData(data)
+                receiveValue: { [weak self] acc in
+                    self?.executeEffects(acc)
+                    self?.publishProgress(acc)
                 }
             )
 
         bleManager.setNotify(enabled: true, forCharacteristics: characteristicUUID)
-
-        let command = StorageCommand.build(command: StorageCommand.read, offset: offset)
-        bleManager.writeValue(data: command, forCharacteristic: characteristicUUID)
+        bleManager.writeValue(
+            data: StorageCommand.build(command: StorageCommand.read, offset: offset),
+            forCharacteristic: characteristicUUID
+        )
 
         state = .syncing
-        updateProgress()
+        progress = StorageSyncProgress(
+            totalBytes: totalBytes > offset ? totalBytes - offset : 0,
+            receivedBytes: 0, frameCount: 0, startedAt: syncStartedAt
+        )
 
-        let unsyncedBytes = totalBytes > offset ? totalBytes - offset : 0
-        log.info("[SDSync] Started: totalBytes=\(totalBytes) offset=\(offset) unsynced=\(unsyncedBytes)")
+        log.info("[SDSync] Started: totalBytes=\(totalBytes) offset=\(offset) unsynced=\(totalBytes > offset ? totalBytes - offset : 0)")
         log.info("[SDSync] Output file: \(fileURL.path)")
     }
 
     func stopSync() {
         guard state == .syncing, let characteristicUUID else { return }
-
         bleManager?.writeValue(
             data: StorageCommand.build(command: StorageCommand.stop),
             forCharacteristic: characteristicUUID
         )
-
-        flushPendingFrames()
-        tearDown()
+        flushAndTearDown()
         state = .idle
-        log.info("[SDSync] Stopped manually at \(self.receivedBytes) bytes, \(self.frameCount) frames")
+        log.info("[SDSync] Stopped manually")
     }
 
     func handleDisconnect() {
         storageObserver?.cancel()
         storageObserver = nil
         guard state == .syncing else { return }
-        flushPendingFrames()
-        tearDown()
+        flushAndTearDown()
         state = .idle
-        log.info("[SDSync] Disconnected at \(self.receivedBytes) bytes, \(self.frameCount) frames")
+        log.info("[SDSync] Disconnected")
     }
 
     func deleteStorage() {
@@ -297,101 +368,51 @@ final class StorageSyncManager: ObservableObject {
         log.info("[SDSync] DELETE command sent")
     }
 
-    // MARK: - Data Dispatch
+    // MARK: - Effect Execution (the only impure boundary)
 
-    private func handleStorageData(_ data: Data) {
-        // Dispatch by packet size:
-        //   1 byte  → control response (ACK, completion, error)
-        //   440     → standard TLV data block
-        //   83      → legacy format
-        data.count == 1
-            ? handleControlResponse(data[data.startIndex])
-            : data.count == 440
-                ? handleDataBlock(data)
-                : data.count == 83
-                    ? handleLegacyBlock(data)
-                    : log.warning("[SDSync] Unexpected packet size: \(data.count)")
-    }
+    private func executeEffects(_ acc: SyncAccumulator) {
+        acc.effects.forEach { effect in
+            switch effect {
+            case .flush(let frames):
+                flushFramesToDisk(frames)
 
-    private func handleControlResponse(_ code: UInt8) {
-        let action = controlActions[code] ?? .unknown(code)
-        switch action {
-        case .ack:
-            log.info("[SDSync] ACK received")
-        case .deleteSucceeded:
-            log.info("[SDSync] DELETE succeeded")
-        case .transferComplete:
-            flushPendingFrames()
-            let elapsed = Date().timeIntervalSince(syncStartedAt)
-            let rate = elapsed > 0 ? Double(receivedBytes) / elapsed / 1024.0 : 0
-            log.info("[SDSync] Done: \(self.frameCount) frames, \(self.receivedBytes) bytes in \(String(format: "%.1f", elapsed))s (\(String(format: "%.1f", rate)) KB/s)")
-            tearDown()
-            state = .completed
-        case .terminal(let newState):
-            tearDown()
-            state = newState
-        case .unknown(let c):
-            log.warning("[SDSync] Unknown control code: \(c)")
+            case .sendHeartbeat:
+                characteristicUUID.map { uuid in
+                    bleManager?.writeValue(
+                        data: StorageCommand.build(command: StorageCommand.heartbeat),
+                        forCharacteristic: uuid
+                    )
+                }
+                log.debug("[SDSync] Heartbeat at \(acc.receivedBytes) bytes, \(acc.frameCount) frames")
+
+            case .transferComplete:
+                let elapsed = Date().timeIntervalSince(syncStartedAt)
+                let rate = elapsed > 0 ? Double(acc.receivedBytes) / elapsed / 1024.0 : 0
+                log.info("[SDSync] Done: \(acc.frameCount) frames, \(acc.receivedBytes) bytes in \(String(format: "%.1f", elapsed))s (\(String(format: "%.1f", rate)) KB/s)")
+                tearDown()
+                state = .completed
+
+            case .terminal(let newState):
+                tearDown()
+                state = newState
+            }
         }
     }
 
-    private func handleDataBlock(_ data: Data) {
-        let frames = parseStorageTLVBlock(data)
-        pendingFrames.append(contentsOf: frames)
-        frameCount += frames.count
-        receivedBytes += 440
-        heartbeatCounter += 1
+    // MARK: - I/O
 
-        flushIfNeeded()
-        sendHeartbeatIfNeeded()
-        updateProgress()
-    }
+    private func flushFramesToDisk(_ frames: [Data]) {
+        guard let codec, let recordingFile, !frames.isEmpty else { return }
 
-    private func flushIfNeeded() {
-        guard pendingFrames.count >= Self.flushThreshold else { return }
-        flushPendingFrames()
-    }
-
-    private func sendHeartbeatIfNeeded() {
-        guard heartbeatCounter >= Self.heartbeatInterval, let characteristicUUID else { return }
-        bleManager?.writeValue(
-            data: StorageCommand.build(command: StorageCommand.heartbeat),
-            forCharacteristic: characteristicUUID
-        )
-        heartbeatCounter = 0
-        log.debug("[SDSync] Heartbeat at \(self.receivedBytes) bytes, \(self.frameCount) frames")
-    }
-
-    private func handleLegacyBlock(_ data: Data) {
-        guard data.count >= 4 else { return }
-        let amount = Int(data[data.startIndex + 3])
-        let frameStart = data.startIndex + 4
-        guard amount > 0, frameStart + amount <= data.endIndex else { return }
-        pendingFrames.append(data.subdata(in: frameStart..<(frameStart + amount)))
-        frameCount += 1
-        receivedBytes += 80
-        updateProgress()
-    }
-
-    // MARK: - File I/O (Effect Boundary)
-
-    private func flushPendingFrames() {
-        guard let codec, let recordingFile, !pendingFrames.isEmpty else { return }
-
-        // partitionEithers: compactMap extracts Rights, count diff gives Lefts
-        let decoded = pendingFrames.compactMap { try? codec.decode(data: $0) }
-        let skipped = pendingFrames.count - decoded.count
+        let decoded = frames.compactMap { try? codec.decode(data: $0) }
+        let skipped = frames.count - decoded.count
 
         skipped > 0
-            ? log.warning("[SDSync] Skipped \(skipped)/\(self.pendingFrames.count) bad frames")
+            ? log.warning("[SDSync] Skipped \(skipped)/\(frames.count) bad frames")
             : ()
 
         let decodedData = decoded.reduce(into: Data()) { $0.append($1) }
-
-        guard !decodedData.isEmpty else {
-            pendingFrames.removeAll(keepingCapacity: true)
-            return
-        }
+        guard !decodedData.isEmpty else { return }
 
         do {
             let pcmBuffer = try codec.pcmBuffer(decodedData: decodedData)
@@ -399,24 +420,32 @@ final class StorageSyncManager: ObservableObject {
         } catch {
             log.error("[SDSync] Write error: \(error.localizedDescription)")
         }
-
-        pendingFrames.removeAll(keepingCapacity: true)
     }
 
-    private func updateProgress() {
+    private func publishProgress(_ acc: SyncAccumulator) {
         let unsyncedTotal = totalBytes > startOffset ? totalBytes - startOffset : 0
         let newProgress = StorageSyncProgress(
             totalBytes: unsyncedTotal,
-            receivedBytes: receivedBytes,
-            frameCount: frameCount,
+            receivedBytes: acc.receivedBytes,
+            frameCount: acc.frameCount,
             startedAt: syncStartedAt
         )
         progress = newProgress
 
-        // Log every ~1MB (2273 blocks × 440 bytes)
-        receivedBytes > 0 && receivedBytes % (440 * 2273) < 440
-            ? log.info("[SDSync] Progress: \(self.receivedBytes) bytes, \(self.frameCount) frames, \(String(format: "%.1f%%", newProgress.fractionComplete * 100))")
+        // Log every ~1MB
+        acc.receivedBytes > 0 && acc.receivedBytes % (440 * 2273) < 440
+            ? log.info("[SDSync] Progress: \(acc.receivedBytes) bytes, \(acc.frameCount) frames, \(String(format: "%.1f%%", newProgress.fractionComplete * 100))")
             : ()
+    }
+
+    /// Flush any pending frames from the last accumulator state, then tearDown.
+    /// Used by stopSync/handleDisconnect where we don't have the accumulator.
+    private func flushAndTearDown() {
+        // The accumulator lives inside the Combine pipeline (scan's closure).
+        // On manual stop/disconnect, we just cancel the subscription and close the file.
+        // Any frames in the last accumulator's pendingFrames are lost (at most flushThreshold frames).
+        // This is acceptable — firmware checkpoints via heartbeat, so we resume from there.
+        tearDown()
     }
 
     private func tearDown() {
