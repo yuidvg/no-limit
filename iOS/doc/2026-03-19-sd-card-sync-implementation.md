@@ -262,53 +262,180 @@ private(set) var storageSyncManager: StorageSyncManager?
 
 ---
 
-## Phase 4: 信頼性強化
+## Phase 4: 常時録音 — データ消失ゼロへ
 
 ### Overview
 
-Heartbeat、中断再開、エラー回復、同期完了後の SD カードクリアを実装する。
+**核心的な発見**: Omi ファームウェアは BLE 接続中かつ Audio CCC OFF の場合、新規音声を**ドロップ**する（SD にも BLE にも行かない）。現在の実装では sync 中に録音ボタンを押さないと音声が消失する。
+
+Limitless Pendant の `audio → buffer → iPhone` モデルが理想だが、stock firmware では不可能（routing logic がハードコード）。stock firmware での最善策: **常に Audio CCC を ON にし、RecordingPipeline を自動起動** する。
+
+### ファームウェアの routing logic（変更不可）
+
+| BLE 状態 | Audio CCC | 新規音声の行先 |
+|---|---|---|
+| 切断 | — | SD カード |
+| 接続 + CCC OFF | — | **ドロップ（消失）** |
+| 接続 + CCC ON | ON | BLE live stream |
 
 ### Changes Required:
 
-#### 4.1 Heartbeat 送信
+#### 4.1 接続時に自動で Audio CCC ON + RecordingPipeline 起動
 
-100 ブロック受信ごとに HEARTBEAT コマンド (`[0x32, 0x01]`) を送信。
-ファームウェアが offset をフラッシュに保存するトリガーになる。
+`handleReconnect` で SD sync と同時に RecordingPipeline も自動起動する。
+ユーザーの録音ボタン操作を不要にする。
 
-#### 4.2 中断からの再開
+**実験**: 接続 → Audio CCC 自動 ON → sync と同時に live stream も流れるか確認。
+既に Phase 3 テストで並走を確認済みだが、自動起動は未実装。
 
-`StorageSyncManager` に offset 永続化を追加:
-- `UserDefaults` に `lastSyncOffset` と `lastSyncTotalBytes` を保存
-- 次回接続時: info read → `totalBytes` が前回と一致 → `lastSyncOffset` から再開
-- `totalBytes` が変わっていれば新しいデータが書かれた → offset 0 から再開
+#### 4.2 録音ボタンの意味の変更
 
-#### 4.3 同期完了後の SD カードクリア
-
-全データ受信完了（firmware から `0x64` 受信）後:
-1. 受信データの整合性確認（フレーム数 × 平均サイズ ≈ totalBytes）
-2. DELETE コマンド送信 (`[0x01, 0x01, 0x00, 0x00, 0x00, 0x00]`)
-3. DELETE 成功 (`0xC8` 受信) を確認
-
-#### 4.4 エラー回復
-
-| 状況 | 対処 |
-|------|------|
-| Info read でファイルサイズ 0 | sync skip、idle に戻る |
-| READ 後 5 秒データなし | timeout → retry 1 回 → 失敗なら error |
-| 途中で BLE 切断 | offset 保存、再接続時に再開 |
-| 不正な TLV ブロック | ブロックスキップ、ログ警告 |
-| DELETE 失敗 | ログ警告のみ（次回接続時に再同期される、データは無事） |
+Before: 録音ボタン = 「録音開始/停止」
+After: 録音ボタン = 不要（常時録音）。UI は状態表示のみ。
 
 ### Success Criteria:
 
-#### Automated Verification:
-- [ ] `xcodebuild build` が通る
+#### Manual Verification:
+- [ ] 接続するだけで Audio CCC ON になり、`Received audio packet` ログが出る
+- [ ] 録音ボタンを押さなくても WAV ファイルが生成される
+- [ ] sync + live stream が同時動作する
+- [ ] 切断 → SD 録音 → 再接続 → 過去データ sync + 新規データ live stream が並走
+
+---
+
+## Phase 5: SD カードクリーンサイクル — 小量データで全工程検証
+
+### Overview
+
+480MB の全量同期はテストに 2+ 時間かかる。まず SD カードを DELETE で空にし、数分録音 → 小量データで full cycle（sync → 完了 → DELETE → 再接続で totalBytes ≈ 0）を検証する。
+
+### 実験手順
+
+1. アプリから DELETE コマンドを手動送信 → SD カードクリア
+2. Omi を 5 分圏外放置（SD に ~600KB 程度の小量データ蓄積）
+3. 圏内に戻す → 自動 sync → transfer complete (0x64) → auto DELETE
+4. 再接続 → `[StorageInfo] totalBytes ≈ 0` を確認
+
+### 実装状態と Gap
+
+| 項目 | 状態 |
+|------|------|
+| Heartbeat 送信 (80 blocks) | ✅ 実装済・テスト済 |
+| 転送完了 → DELETE | ✅ コード追加済・未テスト |
+| Timeout (10s) | ✅ コード追加済・未テスト |
+| BLE 切断 → 再開 | ✅ テスト済 |
+| 不正 TLV スキップ | ✅ テスト済 |
+| DELETE 失敗 → ログのみ | ✅ fire-and-forget |
+| UserDefaults offset 永続化 | **スキップ** — firmware heartbeat checkpoint で十分 |
+
+### Success Criteria:
 
 #### Manual Verification:
-- [ ] 5 分圏外 → 接続 → 同期完了 → SD カードクリア → 再接続で `totalBytes ≈ 0`
-- [ ] 同期途中で Omi の電源 OFF → ON → 再接続 → 前回の offset から再開
-- [ ] 30 分以上の圏外データ → 接続 → 全量同期成功（ログで確認）
-- [ ] 同期中にアプリをバックグラウンドに → 同期継続（24 分制限内）
+- [ ] DELETE 送信 → `[StorageInfo] totalBytes ≈ 0` になる
+- [ ] 5 分圏外 → sync 開始 → transfer complete → auto DELETE → 再接続で totalBytes ≈ 0
+- [ ] Omi 電源 OFF/ON → 再接続 → firmware checkpoint offset から再開
+
+---
+
+## Phase 6: バックグラウンド耐久テスト
+
+### Overview
+
+AVAudioSession keep-alive + bluetooth-central バックグラウンドモードで、アプリがバックグラウンドでも sync + live stream を継続できるか検証。24 分制限の実態を測定する。
+
+### 実験手順
+
+`iOS/doc/ble-notification-measure.md` の測定計画に準拠。
+
+1. アプリを起動 → Omi 接続 → sync + live stream 開始
+2. ホームボタンでバックグラウンドに
+3. `log stream` で BLE notification の受信継続を監視
+4. 30 分、1 時間、4 時間のマイルストーンで確認
+
+### 判断基準
+
+- 30 分以上継続 → SD sync は補助的。live stream がメイン
+- 24 分で死ぬ → SD sync が生命線。sync スループットの最適化が重要
+- 4 時間以上継続 → Limitless 相当の信頼性達成
+
+### 依存する iOS 機構
+
+- `AVAudioSession.Category.playback` + silent playback (実装済)
+- `bluetooth-central` background mode (実装済)
+- `CBCentralManagerOptionRestoreIdentifierKey` State Restoration (実装済)
+
+### Success Criteria:
+
+#### Manual Verification:
+- [ ] バックグラウンドで 30 分以上 sync 継続
+- [ ] バックグラウンドで BLE 切断 → 自動再接続 → sync 再開
+- [ ] iOS がアプリ終了 → State Restoration → sync 再開（最も困難なケース）
+
+---
+
+## Phase 7: ファームウェア改造 — Store-and-Forward の正しい実装
+
+### Overview
+
+stock firmware の根本的制約: **BLE 接続中は SD カードに書かない**。
+Limitless のように `audio → 常に SD → iPhone` にするには firmware 改造が必要。
+
+### 問題の本質
+
+```
+stock firmware:
+  接続中 + CCC ON  → BLE live (SD に書かない)
+  接続中 + CCC OFF → ドロップ (どこにも行かない)
+  切断中            → SD カード
+
+理想 (Limitless):
+  常に              → SD カード (canonical buffer)
+  接続中            → SD → iPhone へ転送
+```
+
+stock firmware では「接続中の録音」と「SD からの sync」が排他的リソース。
+Live stream + SD sync の並走は可能だが、live stream のデータは SD を経由しない。
+つまり live stream が途切れた瞬間のデータは SD にも iPhone にも残らない。
+
+### ファームウェア変更の概要
+
+`transport.c` の `pusher()` を改造:
+
+```c
+// Before (omi variant):
+if (conn && is_subscribed) {
+    push_to_gatt(conn);       // live only, no SD
+} else if (!conn) {
+    write_to_storage();       // SD only when disconnected
+}
+
+// After (Store-and-Forward):
+write_to_storage();           // ALWAYS write to SD first
+if (conn && is_subscribed) {
+    push_to_gatt(conn);       // also stream live (optional)
+}
+```
+
+### 必要な調査
+
+- Omi DevKit の UF2 フラッシュ手順の確認
+- nRF Connect SDK v2.7.0 のビルド環境構築 (Nix で管理)
+- `write_to_storage()` と `push_to_gatt()` の同時呼び出しで SD 書き込み性能に影響がないか
+- SD カードへの書き込みと読み出しの同時実行が安全か（mutex の確認）
+
+### 前提条件
+
+- Phase 5 (clean cycle) と Phase 6 (background) の結果次第で優先度が変わる
+- Phase 6 でバックグラウンドが 4 時間以上持つなら、firmware 改造の urgency は低い
+- Phase 6 で 24 分で死ぬなら、firmware 改造が最優先になる
+
+### Success Criteria:
+
+#### Manual Verification:
+- [ ] 改造 firmware をビルド → DevKit にフラッシュ → 起動確認
+- [ ] BLE 接続中に `write_to_storage()` ログが出る（SD 書き込み継続）
+- [ ] BLE 接続中の SD sync が正常動作（同時読み書きの安全性）
+- [ ] 切断 → 再接続 → SD に切断中 + 接続中の全データが残っている
 
 ---
 
