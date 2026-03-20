@@ -84,6 +84,25 @@ let parseStorageTLVBlock: (Data) -> [Data] = { block in
     return frames
 }
 
+// MARK: - Control Response (Algebraic Data Type)
+
+enum ControlAction {
+    case ack
+    case transferComplete
+    case deleteSucceeded
+    case terminal(StorageSyncState)
+    case unknown(UInt8)
+}
+
+private let controlActions: [UInt8: ControlAction] = [
+    0:   .ack,
+    100: .transferComplete,
+    200: .deleteSucceeded,
+    4:   .terminal(.completed),
+    3:   .terminal(.error("Invalid file size")),
+    6:   .terminal(.error("Invalid command")),
+]
+
 // MARK: - Storage Sync Manager
 
 final class StorageSyncManager: ObservableObject {
@@ -96,6 +115,7 @@ final class StorageSyncManager: ObservableObject {
     private var codec: Codec?
     private var recordingFile: AVAudioFile?
     private var outputFileURL: URL?
+    private var characteristicUUID: CBUUID?
 
     // Counters — reset per sync session
     private var receivedBytes: UInt32 = 0
@@ -117,6 +137,7 @@ final class StorageSyncManager: ObservableObject {
 
     func startSync(
         bleManager: BLEManager,
+        characteristicUUID: CBUUID,
         totalBytes: UInt32,
         offset: UInt32,
         codecType: Friend.FriendCodec
@@ -127,6 +148,7 @@ final class StorageSyncManager: ObservableObject {
         }
 
         self.bleManager = bleManager
+        self.characteristicUUID = characteristicUUID
         self.totalBytes = totalBytes
         self.startOffset = offset
         self.receivedBytes = 0
@@ -135,7 +157,6 @@ final class StorageSyncManager: ObservableObject {
         self.pendingFrames = []
         self.syncStartedAt = Date()
 
-        // Initialize codec
         guard let newCodec = try? codecType.codec else {
             log.error("[SDSync] Failed to create codec")
             state = .error("Codec initialization failed")
@@ -143,7 +164,6 @@ final class StorageSyncManager: ObservableObject {
         }
         self.codec = newCodec
 
-        // Create output WAV file
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyyMMdd_HHmmss"
         let filename = "SDSync_\(dateFormatter.string(from: Date())).wav"
@@ -169,9 +189,9 @@ final class StorageSyncManager: ObservableObject {
         }
         self.recordingFile = file
 
-        // Subscribe to storage data notifications BEFORE sending command
+        // Subscribe BEFORE sending command
         subscription = bleManager.valueChanges
-            .filter { (uuid, _) in uuid == Friend.storageDataCharacteristicUUID }
+            .filter { [characteristicUUID] (uuid, _) in uuid == characteristicUUID }
             .map { (_, data) in data }
             .sink(
                 receiveCompletion: { [weak self] _ in
@@ -182,15 +202,10 @@ final class StorageSyncManager: ObservableObject {
                 }
             )
 
-        // Enable notifications on storage data characteristic
-        bleManager.setNotify(enabled: true, forCharacteristics: Friend.storageDataCharacteristicUUID)
+        bleManager.setNotify(enabled: true, forCharacteristics: characteristicUUID)
 
-        // Send READ command: [0x00, fileNum=1, offset big-endian]
         let command = StorageCommand.build(command: StorageCommand.read, offset: offset)
-        bleManager.writeValue(
-            data: command,
-            forCharacteristic: Friend.storageDataCharacteristicUUID
-        )
+        bleManager.writeValue(data: command, forCharacteristic: characteristicUUID)
 
         state = .syncing
         updateProgress()
@@ -201,12 +216,11 @@ final class StorageSyncManager: ObservableObject {
     }
 
     func stopSync() {
-        guard state == .syncing else { return }
+        guard state == .syncing, let characteristicUUID else { return }
 
-        // STOP command tells firmware to save current offset to flash
         bleManager?.writeValue(
             data: StorageCommand.build(command: StorageCommand.stop),
-            forCharacteristic: Friend.storageDataCharacteristicUUID
+            forCharacteristic: characteristicUUID
         )
 
         flushPendingFrames()
@@ -224,9 +238,10 @@ final class StorageSyncManager: ObservableObject {
     }
 
     func deleteStorage() {
+        guard let characteristicUUID else { return }
         bleManager?.writeValue(
             data: StorageCommand.build(command: StorageCommand.delete),
-            forCharacteristic: Friend.storageDataCharacteristicUUID
+            forCharacteristic: characteristicUUID
         )
         log.info("[SDSync] DELETE command sent")
     }
@@ -248,35 +263,25 @@ final class StorageSyncManager: ObservableObject {
     }
 
     private func handleControlResponse(_ code: UInt8) {
-        let action: () -> Void =
-            code == 0   ? { self.log.info("[SDSync] ACK received") } :
-            code == 100 ? {
-                self.log.info("[SDSync] Transfer complete marker received")
-                self.flushPendingFrames()
-                let elapsed = Date().timeIntervalSince(self.syncStartedAt)
-                let rate = elapsed > 0 ? Double(self.receivedBytes) / elapsed / 1024.0 : 0
-                self.log.info("[SDSync] Done: \(self.frameCount) frames, \(self.receivedBytes) bytes in \(String(format: "%.1f", elapsed))s (\(String(format: "%.1f", rate)) KB/s)")
-                self.tearDown()
-                self.state = .completed
-            } :
-            code == 200 ? { self.log.info("[SDSync] DELETE succeeded") } :
-            code == 4   ? {
-                self.log.info("[SDSync] File empty, nothing to sync")
-                self.tearDown()
-                self.state = .completed
-            } :
-            code == 3   ? {
-                self.log.error("[SDSync] Error: invalid file size/offset")
-                self.tearDown()
-                self.state = .error("Invalid file size")
-            } :
-            code == 6   ? {
-                self.log.error("[SDSync] Error: invalid command")
-                self.tearDown()
-                self.state = .error("Invalid command")
-            } :
-            { self.log.warning("[SDSync] Unknown control code: \(code)") }
-        action()
+        let action = controlActions[code] ?? .unknown(code)
+        switch action {
+        case .ack:
+            log.info("[SDSync] ACK received")
+        case .deleteSucceeded:
+            log.info("[SDSync] DELETE succeeded")
+        case .transferComplete:
+            flushPendingFrames()
+            let elapsed = Date().timeIntervalSince(syncStartedAt)
+            let rate = elapsed > 0 ? Double(receivedBytes) / elapsed / 1024.0 : 0
+            log.info("[SDSync] Done: \(self.frameCount) frames, \(self.receivedBytes) bytes in \(String(format: "%.1f", elapsed))s (\(String(format: "%.1f", rate)) KB/s)")
+            tearDown()
+            state = .completed
+        case .terminal(let newState):
+            tearDown()
+            state = newState
+        case .unknown(let c):
+            log.warning("[SDSync] Unknown control code: \(c)")
+        }
     }
 
     private func handleDataBlock(_ data: Data) {
@@ -286,29 +291,24 @@ final class StorageSyncManager: ObservableObject {
         receivedBytes += 440
         heartbeatCounter += 1
 
-        // Flush to disk periodically
-        pendingFrames.count >= Self.flushThreshold
-            ? flushPendingFrames()
-            : ()
-
-        // Heartbeat: keep firmware's checkpoint counter alive
-        heartbeatCounter >= Self.heartbeatInterval
-            ? {
-                bleManager?.writeValue(
-                    data: StorageCommand.build(command: StorageCommand.heartbeat),
-                    forCharacteristic: Friend.storageDataCharacteristicUUID
-                )
-                heartbeatCounter = 0
-                log.debug("[SDSync] Heartbeat at \(self.receivedBytes) bytes, \(self.frameCount) frames")
-              }()
-            : ()
-
-        // Log progress every ~1MB (≈2273 blocks × 440)
-        receivedBytes % (440 * 2273) < 440
-            ? log.info("[SDSync] Progress: \(self.receivedBytes) bytes, \(self.frameCount) frames, \(String(format: "%.1f%%", self.progress.fractionComplete * 100))")
-            : ()
-
+        flushIfNeeded()
+        sendHeartbeatIfNeeded()
         updateProgress()
+    }
+
+    private func flushIfNeeded() {
+        guard pendingFrames.count >= Self.flushThreshold else { return }
+        flushPendingFrames()
+    }
+
+    private func sendHeartbeatIfNeeded() {
+        guard heartbeatCounter >= Self.heartbeatInterval, let characteristicUUID else { return }
+        bleManager?.writeValue(
+            data: StorageCommand.build(command: StorageCommand.heartbeat),
+            forCharacteristic: characteristicUUID
+        )
+        heartbeatCounter = 0
+        log.debug("[SDSync] Heartbeat at \(self.receivedBytes) bytes, \(self.frameCount) frames")
     }
 
     private func handleLegacyBlock(_ data: Data) {
@@ -327,20 +327,15 @@ final class StorageSyncManager: ObservableObject {
     private func flushPendingFrames() {
         guard let codec, let recordingFile, !pendingFrames.isEmpty else { return }
 
-        // Decode each frame individually — skip bad ones instead of losing the whole batch
-        var decodedData = Data()
-        var skipped = 0
-        pendingFrames.forEach { frame in
-            guard let decoded = try? codec.decode(data: frame) else {
-                skipped += 1
-                return
-            }
-            decodedData.append(decoded)
-        }
+        // partitionEithers: compactMap extracts Rights, count diff gives Lefts
+        let decoded = pendingFrames.compactMap { try? codec.decode(data: $0) }
+        let skipped = pendingFrames.count - decoded.count
 
         skipped > 0
             ? log.warning("[SDSync] Skipped \(skipped)/\(self.pendingFrames.count) bad frames")
             : ()
+
+        let decodedData = decoded.reduce(into: Data()) { $0.append($1) }
 
         guard !decodedData.isEmpty else {
             pendingFrames.removeAll(keepingCapacity: true)
@@ -359,20 +354,27 @@ final class StorageSyncManager: ObservableObject {
 
     private func updateProgress() {
         let unsyncedTotal = totalBytes > startOffset ? totalBytes - startOffset : 0
-        progress = StorageSyncProgress(
+        let newProgress = StorageSyncProgress(
             totalBytes: unsyncedTotal,
             receivedBytes: receivedBytes,
             frameCount: frameCount,
             startedAt: syncStartedAt
         )
+        progress = newProgress
+
+        // Log every ~1MB (2273 blocks × 440 bytes)
+        receivedBytes > 0 && receivedBytes % (440 * 2273) < 440
+            ? log.info("[SDSync] Progress: \(self.receivedBytes) bytes, \(self.frameCount) frames, \(String(format: "%.1f%%", newProgress.fractionComplete * 100))")
+            : ()
     }
 
     private func tearDown() {
         subscription?.cancel()
         subscription = nil
-        bleManager?.setNotify(enabled: false, forCharacteristics: Friend.storageDataCharacteristicUUID)
+        characteristicUUID.map { bleManager?.setNotify(enabled: false, forCharacteristics: $0) }
         recordingFile = nil
         codec = nil
+        characteristicUUID = nil
     }
 
     deinit {

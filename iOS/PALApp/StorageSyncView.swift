@@ -2,23 +2,23 @@
 //  StorageSyncView.swift
 //  PALApp
 //
-//  Debug UI for SD card sync — shows storage info and start/stop controls.
+//  SD card sync UI — storage info display and sync controls.
 //
 
 import SwiftUI
 
-/// Wrapper that observes Friend via @ObservedObject so storageAvailable
-/// changes trigger re-render. ContentView holds Friend as @State (reference),
-/// which doesn't observe property changes — this intermediary solves that.
+/// Observes Friend's @Published storageAvailable to gate visibility.
+/// ContentView holds Friend as @State (reference-only, no property observation)
+/// — this intermediary provides the @ObservedObject bridge.
 struct StorageSyncSection: View {
     @ObservedObject var friend: Friend
     @ObservedObject var syncManager: StorageSyncManager
     let bleManager: BLEManager
 
     var body: some View {
-        friend.storageAvailable
-            ? AnyView(StorageSyncView(friend: friend, syncManager: syncManager, bleManager: bleManager))
-            : AnyView(EmptyView())
+        if friend.storageAvailable {
+            StorageSyncView(friend: friend, syncManager: syncManager, bleManager: bleManager)
+        }
     }
 }
 
@@ -29,24 +29,32 @@ struct StorageSyncView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            // Storage info
             HStack {
                 Image(systemName: "sdcard")
-                let unsyncedBytes = friend.storageTotalBytes > friend.storageOffset
-                    ? friend.storageTotalBytes - friend.storageOffset : 0
                 Text("\(formatBytes(unsyncedBytes)) unsynced")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-
-            // Sync controls
-            syncManager.state == .syncing
-                ? AnyView(syncingView)
-                : syncManager.state == .completed
-                    ? AnyView(completedView)
-                    : AnyView(startButton)
+            syncControls
         }
         .padding(.vertical, 8)
+    }
+
+    private var unsyncedBytes: UInt32 {
+        friend.storageTotalBytes > friend.storageOffset
+            ? friend.storageTotalBytes - friend.storageOffset : 0
+    }
+
+    @ViewBuilder
+    private var syncControls: some View {
+        switch syncManager.state {
+        case .syncing:
+            syncingView
+        case .completed:
+            completedView
+        default:
+            startButton
+        }
     }
 
     private var startButton: some View {
@@ -54,6 +62,7 @@ struct StorageSyncView: View {
             guard let codec = friend.codec else { return }
             syncManager.startSync(
                 bleManager: bleManager,
+                characteristicUUID: Friend.storageDataCharacteristicUUID,
                 totalBytes: friend.storageTotalBytes,
                 offset: friend.storageOffset,
                 codecType: codec
@@ -93,12 +102,14 @@ struct StorageSyncView: View {
                 .font(.caption)
         }
     }
+}
 
-    private func formatBytes(_ bytes: UInt32) -> String {
-        bytes >= 1_048_576
-            ? String(format: "%.1f MB", Double(bytes) / 1_048_576.0)
-            : bytes >= 1024
-                ? String(format: "%.0f KB", Double(bytes) / 1024.0)
-                : "\(bytes) B"
-    }
+// MARK: - Pure formatting
+
+private let formatBytes: (UInt32) -> String = { bytes in
+    bytes >= 1_048_576
+        ? String(format: "%.1f MB", Double(bytes) / 1_048_576.0)
+        : bytes >= 1024
+            ? String(format: "%.0f KB", Double(bytes) / 1024.0)
+            : "\(bytes) B"
 }
