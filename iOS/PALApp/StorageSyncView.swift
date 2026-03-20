@@ -16,14 +16,15 @@ struct StorageSyncSection: View {
     let bleManager: BLEManager
 
     var body: some View {
-        if friend.storageAvailable {
-            StorageSyncView(friend: friend, syncManager: syncManager, bleManager: bleManager)
+        if let info = friend.storageInfo, info.hasUnsyncedData {
+            StorageSyncView(friend: friend, storageInfo: info, syncManager: syncManager, bleManager: bleManager)
         }
     }
 }
 
 struct StorageSyncView: View {
     @ObservedObject var friend: Friend
+    let storageInfo: StorageInfo
     @ObservedObject var syncManager: StorageSyncManager
     let bleManager: BLEManager
 
@@ -31,18 +32,13 @@ struct StorageSyncView: View {
         VStack(spacing: 8) {
             HStack {
                 Image(systemName: "sdcard")
-                Text("\(formatBytes(unsyncedBytes)) unsynced")
+                Text("\(formatBytes(storageInfo.unsyncedBytes)) unsynced")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             syncControls
         }
         .padding(.vertical, 8)
-    }
-
-    private var unsyncedBytes: UInt32 {
-        friend.storageTotalBytes > friend.storageOffset
-            ? friend.storageTotalBytes - friend.storageOffset : 0
     }
 
     @ViewBuilder
@@ -63,8 +59,8 @@ struct StorageSyncView: View {
             syncManager.startSync(
                 bleManager: bleManager,
                 characteristicUUID: Friend.storageDataCharacteristicUUID,
-                totalBytes: friend.storageTotalBytes,
-                offset: friend.storageOffset,
+                totalBytes: storageInfo.totalBytes,
+                offset: storageInfo.offset,
                 codecType: codec
             )
         } label: {

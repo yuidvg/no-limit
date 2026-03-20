@@ -11,6 +11,16 @@ import Combine
 import AVFoundation
 import os
 
+/// Atomic representation of SD card storage state.
+/// nil = not yet read. No separate boolean — hasUnsyncedData is derived.
+struct StorageInfo: Equatable {
+    let totalBytes: UInt32
+    let offset: UInt32
+
+    var unsyncedBytes: UInt32 { totalBytes > offset ? totalBytes - offset : 0 }
+    var hasUnsyncedData: Bool { totalBytes > offset }
+}
+
 class Friend : WearableDevice, BatteryInformation {
     let log = Logger(subsystem: "com.pluralreality.omi", category: "Friend")
 
@@ -29,11 +39,11 @@ class Friend : WearableDevice, BatteryInformation {
     @Published var batteryLevel: UInt8 = 0
 
     // MARK: - Storage state (SD card)
-    @Published private(set) var storageTotalBytes: UInt32 = 0
-    @Published private(set) var storageOffset: UInt32 = 0
-    @Published private(set) var storageAvailable: Bool = false
+    // Single atomic value — nil means "not yet read".
+    // No separate `storageAvailable` boolean that can be out of sync.
+    @Published private(set) var storageInfo: StorageInfo?
 
-    private(set) var codec: FriendCodec? {
+    @Published private(set) var codec: FriendCodec? {
         didSet {
             status = .ready
         }
@@ -93,11 +103,9 @@ class Friend : WearableDevice, BatteryInformation {
         }
         let total: UInt32 = data.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self) }
         let offset: UInt32 = data.withUnsafeBytes { $0.load(fromByteOffset: 4, as: UInt32.self) }
-        storageTotalBytes = total
-        storageOffset = offset
-        storageAvailable = total > offset
-        let unsyncedBytes = total > offset ? total - offset : 0
-        log.info("[StorageInfo] totalBytes=\(total) offset=\(offset) unsynced=\(unsyncedBytes) available=\(self.storageAvailable)")
+        let info = StorageInfo(totalBytes: total, offset: offset)
+        storageInfo = info
+        log.info("[StorageInfo] totalBytes=\(total) offset=\(offset) unsynced=\(info.unsyncedBytes)")
     }
     
     override class var deviceConfiguration: WearableDeviceConfiguration {

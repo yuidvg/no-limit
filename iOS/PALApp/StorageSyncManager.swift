@@ -235,28 +235,34 @@ final class StorageSyncManager: ObservableObject {
             ? { flushAndTearDown(); state = .idle; log.info("[SDSync] Cleared stale sync") }()
             : ()
 
-        let tryStart = { [weak self] (f: Friend) -> Bool in
-            guard f.storageAvailable, let codec = f.codec else { return false }
-            self?.startSync(
+        // Immediate start if both codec and storageInfo are cached (reconnect case)
+        if let info = friend.storageInfo, info.hasUnsyncedData, let codec = friend.codec {
+            startSync(
                 bleManager: bleManager,
                 characteristicUUID: Friend.storageDataCharacteristicUUID,
-                totalBytes: f.storageTotalBytes,
-                offset: f.storageOffset,
+                totalBytes: info.totalBytes,
+                offset: info.offset,
                 codecType: codec
             )
-            return true
+            return
         }
 
-        guard !tryStart(friend) else { return }
-
-        // Initial connect: wait for storage info via readValue response
-        storageObserver = friend.$storageAvailable
-            .dropFirst()
-            .filter { $0 }
+        // Initial connect: wait for both codec AND storageInfo via publisher chain.
+        // Values flow INTO the sink — no property re-reading, no willSet timing issues.
+        storageObserver = Publishers.CombineLatest(friend.$codec, friend.$storageInfo)
+            .compactMap { (codec, info) -> (Friend.FriendCodec, StorageInfo)? in
+                guard let codec, let info, info.hasUnsyncedData else { return nil }
+                return (codec, info)
+            }
             .first()
-            .sink { [weak self, weak friend] _ in
-                guard let friend else { return }
-                let _ = self.map { _ in tryStart(friend) }
+            .sink { [weak self] (codec, info) in
+                self?.startSync(
+                    bleManager: bleManager,
+                    characteristicUUID: Friend.storageDataCharacteristicUUID,
+                    totalBytes: info.totalBytes,
+                    offset: info.offset,
+                    codecType: codec
+                )
             }
 
         log.info("[SDSync] Waiting for storage info before auto-sync")
