@@ -1,0 +1,15 @@
+{
+  "originHash" : "4aaf0a6ca98e98d6645ebfbaf2b3ebbd876e9d89e939e0eebc15f5fa6a45a8e1",
+  "pins" : [
+    {
+      "identity" : "swift-opus",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/nelcea/swift-opus",
+      "state" : {
+        "revision" : "a22f542387f1dd72c6c045ecc3b21dfed71acce2",
+        "version" : "1.0.0"
+      }
+    }
+  ],
+  "version" : 3
+}

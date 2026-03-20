@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 56;
+	objectVersion = 70;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -19,6 +19,7 @@
 		916F8BB52C2976830017E0EA /* Codecs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 916F8BB42C2976830017E0EA /* Codecs.swift */; };
 		917C2B262C53DEA30030C51F /* EditUserDeviceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917C2B252C53DEA30030C51F /* EditUserDeviceView.swift */; };
 		91928F922BFFA69400C3B9B0 /* BLEAssignedNumber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91928F912BFFA69400C3B9B0 /* BLEAssignedNumber.swift */; };
+		91A0B0012D7C000000000001 /* AudioSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91A0B0002D7C000000000001 /* AudioSessionManager.swift */; };
 		91BC88942C214ABE0061AB2F /* RecordingPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91BC88932C214ABE0061AB2F /* RecordingPlayerView.swift */; };
 		91BC88962C214DAA0061AB2F /* RecordingTranscriptionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91BC88952C214DAA0061AB2F /* RecordingTranscriptionView.swift */; };
 		91BC88982C2353D50061AB2F /* RecordingInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91BC88972C2353D50061AB2F /* RecordingInfoView.swift */; };
@@ -44,6 +45,7 @@
 		91EFC56D2BDF68520098D265 /* Recording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91EFC56C2BDF68520098D265 /* Recording.swift */; };
 		91EFC56F2BE003290098D265 /* RecordingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91EFC56E2BE003290098D265 /* RecordingManager.swift */; };
 		91EFC5712BE0BAD50098D265 /* RecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91EFC5702BE0BAD50098D265 /* RecordingView.swift */; };
+		BA9A32912F5DE57C007D1CE1 /* RecordingPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -67,6 +69,7 @@
 		916F8BB42C2976830017E0EA /* Codecs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Codecs.swift; sourceTree = "<group>"; };
 		917C2B252C53DEA30030C51F /* EditUserDeviceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditUserDeviceView.swift; sourceTree = "<group>"; };
 		91928F912BFFA69400C3B9B0 /* BLEAssignedNumber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEAssignedNumber.swift; sourceTree = "<group>"; };
+		91A0B0002D7C000000000001 /* AudioSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionManager.swift; sourceTree = "<group>"; };
 		91BC88932C214ABE0061AB2F /* RecordingPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPlayerView.swift; sourceTree = "<group>"; };
 		91BC88952C214DAA0061AB2F /* RecordingTranscriptionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingTranscriptionView.swift; sourceTree = "<group>"; };
 		91BC88972C2353D50061AB2F /* RecordingInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingInfoView.swift; sourceTree = "<group>"; };
@@ -96,7 +99,12 @@
 		91EFC56C2BDF68520098D265 /* Recording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording.swift; sourceTree = "<group>"; };
 		91EFC56E2BE003290098D265 /* RecordingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingManager.swift; sourceTree = "<group>"; };
 		91EFC5702BE0BAD50098D265 /* RecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingView.swift; sourceTree = "<group>"; };
+		BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPipeline.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		BAC48E402F6BB70E005B4E41 /* doc */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = doc; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		91CFACF22C37E76C0058A08C /* Frameworks */ = {
@@ -181,6 +189,7 @@
 		91EFC5462BDCEFBB0098D265 = {
 			isa = PBXGroup;
 			children = (
+				BAC48E402F6BB70E005B4E41 /* doc */,
 				91EFC5512BDCEFBB0098D265 /* PALApp */,
 				91CFACF62C37E76C0058A08C /* PALAppTests */,
 				91EFC5502BDCEFBB0098D265 /* Products */,
@@ -210,6 +219,7 @@
 				9157F0342C3A9DB900F4A5C6 /* Utilities */,
 				9157F0352C3A9DDE00F4A5C6 /* Storage */,
 				91E0D38E2C4ACFFD000DB0C9 /* ServerAPI */,
+				91A0B0002D7C000000000001 /* AudioSessionManager.swift */,
 				91EFC56E2BE003290098D265 /* RecordingManager.swift */,
 				916A24912BE7694000F32E0D /* RecordingsListView.swift */,
 				91EFC5702BE0BAD50098D265 /* RecordingView.swift */,
@@ -223,6 +233,7 @@
 				91CFAD002C37EBC10058A08C /* WearableDeviceHeaderView.swift */,
 				917C2B252C53DEA30030C51F /* EditUserDeviceView.swift */,
 				91C590592C353C1F00721380 /* README.md */,
+				BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */,
 			);
 			path = PALApp;
 			sourceTree = "<group>";
@@ -352,6 +363,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				91A0B0012D7C000000000001 /* AudioSessionManager.swift in Sources */,
 				91CFACEE2C36966E0058A08C /* BLEScanner.swift in Sources */,
 				91EFC5552BDCEFBB0098D265 /* ContentView.swift in Sources */,
 				9157F0302C38373A00F4A5C6 /* Configuration.swift in Sources */,
@@ -367,6 +379,7 @@
 				916A24B52BED5BF300F32E0D /* Stopwatch.swift in Sources */,
 				916A24942BE769FC00F32E0D /* RecorderView.swift in Sources */,
 				91C5905D2C353F2900721380 /* WearableDeviceRegistry.swift in Sources */,
+				BA9A32912F5DE57C007D1CE1 /* RecordingPipeline.swift in Sources */,
 				91BC88982C2353D50061AB2F /* RecordingInfoView.swift in Sources */,
 				91EFC5672BDCFBED0098D265 /* Friend.swift in Sources */,
 				91928F922BFFA69400C3B9B0 /* BLEAssignedNumber.swift in Sources */,
@@ -562,16 +575,18 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = PALApp/PALApp.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 3;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"PALApp/Preview Content\"";
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = GV8696DD53;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PALApp/Info.plist;
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Scan for and connect to AI wearables";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Omi デバイスからの音声ストリーミングに使用します";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speech recognition is used to transcribe recording text on device.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -588,8 +603,9 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.4;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = be.nelcea.PALApp;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.yui.reliable-omi-dev";
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -604,16 +620,18 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = PALApp/PALApp.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 3;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"PALApp/Preview Content\"";
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = GV8696DD53;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PALApp/Info.plist;
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Scan for and connect to AI wearables";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Omi デバイスからの音声ストリーミングに使用します";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speech recognition is used to transcribe recording text on device.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -630,8 +648,9 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.4;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = be.nelcea.PALApp;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.yui.reliable-omi-dev";
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
 				SWIFT_EMIT_LOC_STRINGS = YES;

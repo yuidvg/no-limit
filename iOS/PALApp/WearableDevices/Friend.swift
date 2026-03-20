@@ -11,28 +11,33 @@ import Combine
 import AVFoundation
 import os
 
-class Friend : WearableDevice, BatteryInformation, AudioRecordingDevice {
-    let log = Logger(subsystem: "be.nelcea.PALApp", category: "Friend")
-    
-    private static let audioServiceUUID = CBUUID(string: "19B10000-E8F2-537E-4F6C-D104768A1214")
-    private static let audioCharacteristicUUID = CBUUID(string: "19B10001-E8F2-537E-4F6C-D104768A1214")
+class Friend : WearableDevice, BatteryInformation {
+    let log = Logger(subsystem: "com.pluralreality.omi", category: "Friend")
+
+    // MARK: - Audio Service UUIDs
+    static let audioServiceUUID = CBUUID(string: "19B10000-E8F2-537E-4F6C-D104768A1214")
+    static let audioCharacteristicUUID = CBUUID(string: "19B10001-E8F2-537E-4F6C-D104768A1214")
     private static let audioCodecCharacteristicUUID = CBUUID(string: "19B10002-E8F2-537E-4F6C-D104768A1214")
-    
+
+    // MARK: - Storage Service UUIDs (SD card sync)
+    static let storageServiceUUID = CBUUID(string: "30295780-4301-EABD-2904-2849ADFEAE43")
+    static let storageDataCharacteristicUUID = CBUUID(string: "30295781-4301-EABD-2904-2849ADFEAE43")
+    static let storageReadControlCharacteristicUUID = CBUUID(string: "30295782-4301-EABD-2904-2849ADFEAE43")
+
     private var cancellable: Cancellable?
-    
+
     @Published var batteryLevel: UInt8 = 0
-    
-    @Published var isRecording = false
-    private var recording: Recording?
-    
-    private var codec: FriendCodec? {
+
+    // MARK: - Storage state (SD card)
+    @Published private(set) var storageTotalBytes: UInt32 = 0
+    @Published private(set) var storageOffset: UInt32 = 0
+    @Published private(set) var storageAvailable: Bool = false
+
+    private(set) var codec: FriendCodec? {
         didSet {
             status = .ready
         }
     }
-    
-    private var packetCounter = PacketCounter()
-    private var packetsBuffer = [AudioPacket]()
     
     required init(bleManager: BLEManager, name: String) {
         super.init(bleManager: bleManager, name: name)
@@ -47,6 +52,11 @@ class Friend : WearableDevice, BatteryInformation, AudioRecordingDevice {
                 self?.audioCharacteristicUpdated(data: data)
             case Friend.audioCodecCharacteristicUUID:
                 self?.audioCodecCharacteristicUpdated(data: data)
+            case Friend.storageReadControlCharacteristicUUID:
+                self?.storageInfoUpdated(data: data)
+            case Friend.storageDataCharacteristicUUID:
+                // Storage data packets flow through BLEManager.valueChanges → StorageSyncManager
+                self?.log.debug("Received storage data packet of size \(data.count)")
             default:
                 self?.log.warning("Received value for unknown characteristic UUID \(uuid)")
             }
@@ -64,42 +74,30 @@ class Friend : WearableDevice, BatteryInformation, AudioRecordingDevice {
     }
     
     private func audioCharacteristicUpdated(data: Data) {
-        log.debug("Received packet of size \(data.count)")
-        guard data.count >= 3 else {
-            log.warning("### Received a packet of size \(data.count)")
-            return
-        }
-        
-        // Starts at 0 on first notification, continues the sequence after a pause but I have seen a small gap
-        let packetNumber = UInt16(littleEndian: data.withUnsafeBytes { $0.load(as: UInt16.self) })
-        // Starts at 0
-        let index = UInt8(littleEndian: data.advanced(by: 2).withUnsafeBytes {$0.load(as: UInt8.self) })
-        
-        log.debug("Packet number \(packetNumber)")
-        log.debug("Index \(index)")
-        
-        do {
-            try packetCounter.checkPacketNumber(packetNumber)
-        } catch {
-            log.warning("### Error, missing packet")
-        }
-
-        if index == 0 {
-            // Only flush if we're starting a new packet, otherwise we would split between packet content
-            if packetsBuffer.count == 100 {
-                flushRecordingBuffer()
-            }
-            packetsBuffer.append(AudioPacket(packetNumber: packetNumber))
-        }
-        if let packet = packetsBuffer.last {
-            packet.append(data: data.advanced(by: 3))
-        }
+        // Audio packets flow through BLEManager.valueChanges → RecordingPipeline.
+        // Friend is now a pure BLE configuration layer; no recording logic here.
+        log.debug("Received audio packet of size \(data.count)")
     }
     
     private func audioCodecCharacteristicUpdated(data: Data) {
         let codecType = UInt8(littleEndian: data.withUnsafeBytes { $0.load(as: UInt8.self) })
         codec = FriendCodec(rawValue: codecType)
         log.info("Codec type \(codecType)")
+    }
+
+    private func storageInfoUpdated(data: Data) {
+        // Response: [totalBytes:u32le][syncedOffset:u32le][?timerStart:u32le]
+        guard data.count >= 8 else {
+            log.warning("[StorageInfo] Response too short: \(data.count) bytes")
+            return
+        }
+        let total: UInt32 = data.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self) }
+        let offset: UInt32 = data.withUnsafeBytes { $0.load(fromByteOffset: 4, as: UInt32.self) }
+        storageTotalBytes = total
+        storageOffset = offset
+        storageAvailable = total > offset
+        let unsyncedBytes = total > offset ? total - offset : 0
+        log.info("[StorageInfo] totalBytes=\(total) offset=\(offset) unsynced=\(unsyncedBytes) available=\(self.storageAvailable)")
     }
     
     override class var deviceConfiguration: WearableDeviceConfiguration {
@@ -109,34 +107,33 @@ class Friend : WearableDevice, BatteryInformation, AudioRecordingDevice {
             notifyCharacteristicsUUIDs: [BatteryService.batteryLevelCharacteristicUUID])
     }
     
-    func start(recording: Recording) {
-        self.recording = recording
+    func enableAudioNotify() {
+        bleManager.setNotify(enabled: true, forCharacteristics: Friend.audioCharacteristicUUID)
+    }
 
-        guard let audioCodec = try? codec?.codec else { return }
-        if recording.startRecording(usingCodec: audioCodec) {
-            isRecording = true
-            bleManager.setNotify(enabled: true, forCharacteristics: Friend.audioCharacteristicUUID)
-        }
-    }
-    
-    func stopRecording() {
+    func disableAudioNotify() {
         bleManager.setNotify(enabled: false, forCharacteristics: Friend.audioCharacteristicUUID)
-        isRecording = false
-        flushRecordingBuffer()
-        recording?.closeRecording()
-        packetCounter.reset()
     }
-    
-    private func flushRecordingBuffer() {
-        recording?.append(packets: packetsBuffer)
-        packetsBuffer.removeAll()
+
+    // MARK: - Storage control
+
+    func enableStorageDataNotify() {
+        bleManager.setNotify(enabled: true, forCharacteristics: Friend.storageDataCharacteristicUUID)
+    }
+
+    func disableStorageDataNotify() {
+        bleManager.setNotify(enabled: false, forCharacteristics: Friend.storageDataCharacteristicUUID)
+    }
+
+    func readStorageInfo() {
+        bleManager.readValue(forCharacteristic: Friend.storageReadControlCharacteristicUUID)
     }
     
     enum FriendCodec: UInt8 {
         case pcm16 = 0, pcm8
         case µLaw16 = 10, µLaw8
-        case opus16 = 20
-        
+        case opus16 = 20, opus8
+
         var codec: Codec {
             get throws {
                 switch self {
@@ -150,6 +147,8 @@ class Friend : WearableDevice, BatteryInformation, AudioRecordingDevice {
                     return µLawCodec(sampleRate: 16000.0)
                 case .opus16:
                     return try OpusCodec(sampleRate: 16000.0)
+                case .opus8:
+                    return try OpusCodec(sampleRate: 8000.0)
                 }
             }
         }

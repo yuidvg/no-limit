@@ -10,12 +10,15 @@ import SwiftUI
 
 @main
 struct PALAppApp: App {
-    
+
     init() {
         WearableDeviceRegistry.shared.registerDevice(wearable: Friend.self)
         WearableDeviceRegistry.shared.registerDevice(wearable: PAL.self)
+
+        // Layer 1: Keep app alive in background via silent audio playback
+        AudioSessionManager.shared.activate()
     }
-    
+
     var body: some Scene {
         WindowGroup {
             ContentView()

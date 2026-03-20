@@ -10,43 +10,35 @@ import SwiftUI
 
 struct RecorderView: View {
     @Environment(\.modelContext) var modelContext
-    
-    @ObservedObject var bleManager: BLEManager
+
     @ObservedObject var wearable: WearableDevice
-    var device: AudioRecordingDevice {
-        wearable as! AudioRecordingDevice
-    }
-
     @ObservedObject var recordingManager: RecordingManager
-
-    @ObservedObject var stopwatch =  Stopwatch()
+    @ObservedObject var stopwatch = Stopwatch()
 
     var body: some View {
-        switch (wearable.status) {
+        switch wearable.status {
         case .ready:
             HStack {
                 Button() {
-                    if device.isRecording {
-                        stopRecording()
-                    } else {
-                        startRecording()
-                    }
+                    recordingManager.isRecording
+                        ? stopRecording()
+                        : startRecording()
                 } label: {
-                    RecordingButton(isRecording: device.isRecording)
+                    RecordingButton(isRecording: recordingManager.isRecording)
                 }
-                Text(device.isRecording ? stopwatch.formattedTime : "")
+                Text(recordingManager.isRecording ? stopwatch.formattedTime : "")
                     .font(Font.largeTitle.monospacedDigit())
             }
         case .error(let message):
             Text(message)
         }
     }
-    
+
     private func startRecording() {
         recordingManager.startRecording()
         stopwatch.start()
     }
-    
+
     private func stopRecording() {
         stopwatch.stop()
         recordingManager.stopRecording(modelContext: modelContext)

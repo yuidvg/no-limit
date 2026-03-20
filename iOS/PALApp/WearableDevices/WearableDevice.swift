@@ -50,16 +50,6 @@ protocol BatteryInformation {
 
 }
 
-protocol AudioRecordingDevice {
-
-    var isRecording: Bool { get }
-    
-    func start(recording: Recording)
-
-    func stopRecording()
-
-}
-
 class AudioPacket {
     var packetData = Data()
     var packetNumber: UInt16

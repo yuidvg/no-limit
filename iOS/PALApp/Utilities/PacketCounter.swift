@@ -8,20 +8,30 @@
 import Foundation
 
 struct PacketCounter {
-    private var lastPacketNumber: UInt16?
-    
+    private(set) var lastPacketNumber: UInt16?
+    private var gapAllowed = false
+
     mutating func checkPacketNumber(_ packetNumber: UInt16) throws {
         if let lpn = lastPacketNumber {
-            let packetNumberToCheck = (lpn == UInt16.max) ? 0 : lpn + 1
-            if packetNumber != packetNumberToCheck {
+            let expected = (lpn == UInt16.max) ? 0 : lpn + 1
+            guard packetNumber == expected || gapAllowed else {
+                lastPacketNumber = packetNumber
                 throw PacketCounterError.invalidSequenceNumber
             }
+            gapAllowed = false
         }
         lastPacketNumber = packetNumber
     }
-    
+
+    /// Allow the next packet to have any sequence number without throwing.
+    /// Used after BLE reconnection where the device continued its sequence on SD card.
+    mutating func allowNextGap() {
+        gapAllowed = true
+    }
+
     mutating func reset() {
         lastPacketNumber = nil
+        gapAllowed = false
     }
 }
 

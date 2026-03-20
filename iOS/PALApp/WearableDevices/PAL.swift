@@ -23,16 +23,5 @@ class PAL : WearableDevice {
             scanServiceUUID: CBUUID(string: "D860A1D3-736F-473A-8B27-C0DA611B61D2"),
             notifyCharacteristicsUUIDs: [])
     }
-    
-    var isRecording: Bool {
-        return false
-    }
-
-    func start(recording: Recording) {
-    }
-    
-    func stopRecording() {
-        
-    }
 
 }

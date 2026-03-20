@@ -1,0 +1,204 @@
+//
+//  RecordingPipeline.swift
+//  PALApp
+//
+//  Combine stream pipeline for recording audio from BLE.
+//
+//  Architecture: The recording lifecycle is not a state machine.
+//  It is a data flow pipeline gated by BLE connectivity.
+//
+//    valueChanges
+//      |> filter(audioUUID)
+//      |> map(parseHeader)
+//      |> scan(reassembleFrame)     — emits completed frames
+//      |> collect(batchSize)        — batches for I/O efficiency
+//      |> sink(flushToWAV)
+//
+//  "Recording" = pipeline subscription exists.
+//  "Suspended" = gate closed (no data flows, subscription alive).
+//  "Idle" = no subscription.
+//
+
+import Combine
+import CoreBluetooth
+import Foundation
+import os
+
+// MARK: - Pipe Operator
+
+precedencegroup PipeForward {
+    associativity: left
+    higherThan: AssignmentPrecedence
+}
+infix operator |>: PipeForward
+func |> <A, B>(lhs: A, rhs: (A) -> B) -> B { rhs(lhs) }
+
+// MARK: - Pure Data Types
+
+/// Parsed BLE audio packet header — value type, no mutation.
+struct ParsedPacketHeader {
+    let packetNumber: UInt16
+    let index: UInt8
+    let payload: Data
+}
+
+/// Accumulator for `scan`: carries the in-progress frame across ticks.
+/// `emitted` is the frame completed on *this* tick (at most one), or nil.
+struct FrameAccumulator {
+    let counter: PacketCounter
+    let inProgress: AudioPacket?
+    let emitted: AudioPacket?
+
+    static let empty = FrameAccumulator(counter: PacketCounter(), inProgress: nil, emitted: nil)
+}
+
+// MARK: - Pure Transform Functions
+
+/// Parse raw BLE data into a typed header. Returns nil for malformed packets.
+let parsePacketHeader: (Data) -> ParsedPacketHeader? = { data in
+    guard data.count >= 3 else { return nil }
+    let packetNumber = data.withUnsafeBytes { $0.load(as: UInt16.self) }
+    let index = data.advanced(by: 2).withUnsafeBytes { $0.load(as: UInt8.self) }
+    return ParsedPacketHeader(
+        packetNumber: UInt16(littleEndian: packetNumber),
+        index: UInt8(littleEndian: index),
+        payload: data.advanced(by: 3)
+    )
+}
+
+/// Fold function for `scan`: accumulate fragments, emit completed frames.
+///
+/// index == 0 → previous inProgress frame is complete (emit it), start new frame.
+/// index > 0 → append payload to inProgress frame, emit nothing.
+///
+/// Pure: (Accumulator, Header) → Accumulator
+let accumulateFrame: (FrameAccumulator, ParsedPacketHeader) -> FrameAccumulator = { acc, header in
+    var nextCounter = acc.counter
+    do { try nextCounter.checkPacketNumber(header.packetNumber) } catch { /* gap tracked in counter */ }
+
+    let newPacket = { () -> AudioPacket in
+        let p = AudioPacket(packetNumber: header.packetNumber)
+        p.append(data: header.payload)
+        return p
+    }
+
+    return header.index == 0
+        ? FrameAccumulator(
+            counter: nextCounter,
+            inProgress: newPacket(),
+            emitted: acc.inProgress   // previous frame is now complete
+          )
+        : FrameAccumulator(
+            counter: nextCounter,
+            inProgress: acc.inProgress |> { frame in
+                frame?.append(data: header.payload)
+                return frame
+            },
+            emitted: nil              // no frame completed this tick
+          )
+}
+
+// MARK: - Recording Pipeline
+
+/// The pipeline — constructed on recording start, cancelled on stop.
+/// Not a stateful object. It is a subscription handle + gate.
+final class RecordingPipeline: ObservableObject {
+    private let log = Logger(subsystem: "com.pluralreality.omi", category: "RecordingPipeline")
+
+    /// Gate: when false, audio packets are dropped (BLE disconnected).
+    /// The pipeline subscription stays alive — only the data flow pauses.
+    let connected = CurrentValueSubject<Bool, Never>(true)
+
+    /// Published for SwiftUI observation.
+    @Published private(set) var isRecording = false
+
+    private var subscription: AnyCancellable?
+    private let recording: Recording
+
+    private static let batchSize = 100
+
+    /// Construct and immediately activate the pipeline.
+    init?(
+        source: PassthroughSubject<(CBUUID, Data), Error>,
+        audioUUID: CBUUID,
+        recording: Recording,
+        codecType: Friend.FriendCodec
+    ) {
+        self.recording = recording
+
+        // Effect boundary: initialize codec and open file.
+        guard let codec = try? codecType.codec,
+              recording.startRecording(usingCodec: codec) else {
+            log.error("Failed to initialize codec or recording file")
+            return nil
+        }
+
+        isRecording = true
+
+        // Build the pipeline — pure transforms composed via Combine operators.
+        subscription = source
+            // 1. Filter: only audio characteristic
+            .filter { (uuid, _) in uuid == audioUUID }
+            // 2. Extract data
+            .map { (_, data) in data }
+            // 3. Gate: drop packets while disconnected.
+            //    Read connected.value directly — no combineLatest needed,
+            //    avoiding the Error/Never failure type mismatch.
+            .filter { [connected] _ in connected.value }
+            // 4. Parse header (drop malformed)
+            .compactMap(parsePacketHeader)
+            // 5. Reassemble: scan emits accumulator per tick
+            .scan(FrameAccumulator.empty, accumulateFrame)
+            // 6. Extract the single completed frame (if any)
+            .compactMap(\.emitted)
+            // 7. Batch for I/O efficiency
+            .collect(Self.batchSize)
+            // 8. Sink: write to WAV file (the only impure boundary)
+            .sink(
+                receiveCompletion: { [weak self] completion in
+                    guard let self else { return }
+                    switch completion {
+                    case .finished:
+                        self.log.info("Pipeline completed normally")
+                    case .failure(let error):
+                        self.log.error("Pipeline error: \(error.localizedDescription)")
+                    }
+                    self.tearDown()
+                },
+                receiveValue: { [weak self] frames in
+                    self?.recording.append(packets: frames)
+                }
+            )
+
+        log.info("Recording pipeline activated")
+    }
+
+    /// Suspend: close the gate. Pipeline stays alive, file stays open.
+    func suspend() {
+        connected.send(false)
+        log.info("Pipeline suspended (gate closed)")
+    }
+
+    /// Resume: open the gate and allow the next sequence gap.
+    func resume() {
+        connected.send(true)
+        log.info("Pipeline resumed (gate opened)")
+    }
+
+    /// End: cancel subscription, flush remaining, close recording file.
+    func end() {
+        tearDown()
+    }
+
+    private func tearDown() {
+        subscription?.cancel()
+        subscription = nil
+        recording.closeRecording()
+        isRecording = false
+        log.info("Pipeline torn down, recording file closed")
+    }
+
+    deinit {
+        subscription?.cancel()
+    }
+}

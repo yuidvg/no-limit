@@ -111,7 +111,7 @@ struct OpusCodec: Codec {
     
     init(sampleRate: Double) throws {
         self.sampleRate = sampleRate
-        guard let opusFormat = AVAudioFormat(opusPCMFormat: .int16, sampleRate: .opus16khz, channels: 1) else {
+        guard let opusFormat = AVAudioFormat(opusPCMFormat: .int16, sampleRate: sampleRate, channels: 1) else {
             throw CodecError.invalidAudioFormat
         }
         opusDecoder = try Opus.Decoder(format: opusFormat)

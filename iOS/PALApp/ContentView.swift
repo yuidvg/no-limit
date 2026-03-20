@@ -72,7 +72,7 @@ struct ContentView: View {
                     // TODO: should have link here to go to add device directly
                 }
                 if selectedDevice != nil, let wearable {
-                    RecorderView(bleManager: bleManager, wearable: wearable, recordingManager: recordingManager)
+                    RecorderView(wearable: wearable, recordingManager: recordingManager)
                 }
                 Spacer()
                 RecordingsListView(recordingManager: recordingManager)
@@ -124,23 +124,24 @@ struct ContentView: View {
             .presentationDetents([.medium])
         }
         .onChange(of: bleManager.status) {
-            if bleManager.status == .linked {
-                if let device = bleManager.connectedDevice {
+            switch bleManager.status {
+            case .linked:
+                bleManager.connectedDevice.map { device in
                     wearable = device
-                    recordingManager.wearable = wearable
+                    recordingManager.wearable = device
+                    recordingManager.handleReconnect(device: device)
                 }
-            } else if bleManager.status == .disconnected {
-                if wearable != nil {
-                    recordingManager.stopRecording(modelContext: modelContext)
-                    wearable = nil
-                    recordingManager.wearable = nil
-                    checkSelectedDeviceFromConfiguration()
-                }
-            } else if bleManager.status == .on {
+            case .disconnected:
+                // Do NOT stop recording or nil wearable — session survives transport drops
+                recordingManager.handleDisconnect()
+            case .on:
                 checkSelectedDeviceFromConfiguration()
+            default:
+                break
             }
         }
         .onAppear() {
+            recordingManager.bleManager = bleManager
             checkSelectedDeviceFromConfiguration()
         }
     }
