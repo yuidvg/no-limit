@@ -46,6 +46,8 @@
 		91EFC56F2BE003290098D265 /* RecordingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91EFC56E2BE003290098D265 /* RecordingManager.swift */; };
 		91EFC5712BE0BAD50098D265 /* RecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91EFC5702BE0BAD50098D265 /* RecordingView.swift */; };
 		BA9A32912F5DE57C007D1CE1 /* RecordingPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */; };
+		BA9A32932F5DE57C00000001 /* StorageSyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32922F5DE57C00000001 /* StorageSyncManager.swift */; };
+		BA9A32953F5DE57C00000002 /* StorageSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32943F5DE57C00000002 /* StorageSyncView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -100,6 +102,8 @@
 		91EFC56E2BE003290098D265 /* RecordingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingManager.swift; sourceTree = "<group>"; };
 		91EFC5702BE0BAD50098D265 /* RecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingView.swift; sourceTree = "<group>"; };
 		BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPipeline.swift; sourceTree = "<group>"; };
+		BA9A32922F5DE57C00000001 /* StorageSyncManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageSyncManager.swift; sourceTree = "<group>"; };
+		BA9A32943F5DE57C00000002 /* StorageSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageSyncView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -234,6 +238,8 @@
 				917C2B252C53DEA30030C51F /* EditUserDeviceView.swift */,
 				91C590592C353C1F00721380 /* README.md */,
 				BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */,
+				BA9A32922F5DE57C00000001 /* StorageSyncManager.swift */,
+				BA9A32943F5DE57C00000002 /* StorageSyncView.swift */,
 			);
 			path = PALApp;
 			sourceTree = "<group>";
@@ -380,6 +386,8 @@
 				916A24942BE769FC00F32E0D /* RecorderView.swift in Sources */,
 				91C5905D2C353F2900721380 /* WearableDeviceRegistry.swift in Sources */,
 				BA9A32912F5DE57C007D1CE1 /* RecordingPipeline.swift in Sources */,
+				BA9A32932F5DE57C00000001 /* StorageSyncManager.swift in Sources */,
+				BA9A32953F5DE57C00000002 /* StorageSyncView.swift in Sources */,
 				91BC88982C2353D50061AB2F /* RecordingInfoView.swift in Sources */,
 				91EFC5672BDCFBED0098D265 /* Friend.swift in Sources */,
 				91928F922BFFA69400C3B9B0 /* BLEAssignedNumber.swift in Sources */,

@@ -55,8 +55,8 @@ class Friend : WearableDevice, BatteryInformation {
             case Friend.storageReadControlCharacteristicUUID:
                 self?.storageInfoUpdated(data: data)
             case Friend.storageDataCharacteristicUUID:
-                // Storage data packets flow through BLEManager.valueChanges → StorageSyncManager
-                self?.log.debug("Received storage data packet of size \(data.count)")
+                // Storage data flows through valueChanges → StorageSyncManager. No logging here.
+                break
             default:
                 self?.log.warning("Received value for unknown characteristic UUID \(uuid)")
             }

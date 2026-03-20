@@ -12,6 +12,7 @@ struct ContentView: View {
     @Environment(\.modelContext) var modelContext
 
     @StateObject var recordingManager = RecordingManager()
+    @StateObject var storageSyncManager = StorageSyncManager()
     @StateObject var bleManager = BLEManager(deviceRegistry: WearableDeviceRegistry.shared)
 
     @State var selectedDevice: UserDevice?
@@ -74,6 +75,14 @@ struct ContentView: View {
                 if selectedDevice != nil, let wearable {
                     RecorderView(wearable: wearable, recordingManager: recordingManager)
                 }
+                // SD Card Sync UI
+                if let friend = wearable as? Friend {
+                    StorageSyncSection(
+                        friend: friend,
+                        syncManager: storageSyncManager,
+                        bleManager: bleManager
+                    )
+                }
                 Spacer()
                 RecordingsListView(recordingManager: recordingManager)
             }
@@ -134,6 +143,7 @@ struct ContentView: View {
             case .disconnected:
                 // Do NOT stop recording or nil wearable — session survives transport drops
                 recordingManager.handleDisconnect()
+                storageSyncManager.handleDisconnect()
             case .on:
                 checkSelectedDeviceFromConfiguration()
             default:
