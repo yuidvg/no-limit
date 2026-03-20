@@ -127,6 +127,7 @@ final class StorageSyncManager: ObservableObject {
     private var pendingFrames: [Data] = []
 
     private weak var bleManager: BLEManager?
+    private var storageObserver: AnyCancellable?
 
     // Firmware expects heartbeat within 100 blocks; send at 80 for safety margin.
     private static let heartbeatInterval = 80
@@ -134,6 +135,54 @@ final class StorageSyncManager: ObservableObject {
     private static let flushThreshold = 500
 
     // MARK: - Public API
+
+    /// Called on BLE connect/reconnect.
+    /// Precondition: all characteristics are discovered (.linked guarantees this).
+    /// Idempotent: tears down stale state before starting fresh.
+    func handleReconnect(friend: Friend, bleManager: BLEManager) {
+        storageObserver?.cancel()
+        storageObserver = nil
+
+        // Any prior sync is stale after reconnect — teardown unconditionally.
+        state == .syncing
+            ? {
+                flushPendingFrames()
+                tearDown()
+                state = .idle
+                log.info("[SDSync] Cleared stale sync for reconnect")
+              }()
+            : ()
+
+        let tryStart = { [weak self] (f: Friend) -> Bool in
+            guard f.storageAvailable, let codec = f.codec else { return false }
+            self?.startSync(
+                bleManager: bleManager,
+                characteristicUUID: Friend.storageDataCharacteristicUUID,
+                totalBytes: f.storageTotalBytes,
+                offset: f.storageOffset,
+                codecType: codec
+            )
+            return true
+        }
+
+        // On reconnect: Friend has cached storageAvailable from previous connection.
+        // On initial connect: storageAvailable may still be false (readValue response pending).
+        guard !tryStart(friend) else { return }
+
+        // Initial connect only: wait for storage info to arrive via readValue response.
+        // No receive(on:) hack needed — .linked guarantees characteristics are ready,
+        // so the readValue response will update Friend's @Published properties normally.
+        storageObserver = friend.$storageAvailable
+            .dropFirst()  // skip current value emission
+            .filter { $0 }
+            .first()
+            .sink { [weak self, weak friend] _ in
+                guard let friend else { return }
+                let _ = self.map { _ in tryStart(friend) }
+            }
+
+        log.info("[SDSync] Waiting for storage info before auto-sync")
+    }
 
     func startSync(
         bleManager: BLEManager,
@@ -230,6 +279,8 @@ final class StorageSyncManager: ObservableObject {
     }
 
     func handleDisconnect() {
+        storageObserver?.cancel()
+        storageObserver = nil
         guard state == .syncing else { return }
         flushPendingFrames()
         tearDown()
@@ -379,5 +430,6 @@ final class StorageSyncManager: ObservableObject {
 
     deinit {
         subscription?.cancel()
+        storageObserver?.cancel()
     }
 }

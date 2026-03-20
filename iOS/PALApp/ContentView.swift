@@ -139,6 +139,10 @@ struct ContentView: View {
                     wearable = device
                     recordingManager.wearable = device
                     recordingManager.handleReconnect(device: device)
+                    // Auto-start SD card sync on connect
+                    (device as? Friend).map { friend in
+                        storageSyncManager.handleReconnect(friend: friend, bleManager: bleManager)
+                    }
                 }
             case .disconnected:
                 // Do NOT stop recording or nil wearable — session survives transport drops

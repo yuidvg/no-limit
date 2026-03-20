@@ -50,6 +50,10 @@ class BLEManager : NSObject, ObservableObject {
 
     private var manager: CBCentralManager!
     private var peripheral: CBPeripheral?
+    /// Number of services still awaiting characteristic discovery.
+    /// `.linked` fires only when this reaches 0 — guaranteeing all
+    /// characteristics are registered and ready for read/write/notify.
+    private var pendingServiceDiscovery: Int = 0
 
     private var uuidToConnect: UUID?
     private var peripheralToConnect: CBPeripheral?
@@ -167,13 +171,15 @@ extension BLEManager : CBCentralManagerDelegate {
         // Preserve connectedDevice across disconnects — the session layer outlives transport.
         characteristicsRegistry.removeAll()
         servicesRegistry.removeAll()
+        pendingServiceDiscovery = 0
         self.peripheral = nil
         status = .disconnected
 
         // Auto-reconnect: CoreBluetooth's connect() waits indefinitely for the
         // peripheral to appear. No exponential backoff needed — the OS handles it.
+        // Stay .disconnected — SwiftUI must see this transition to fire handleDisconnect().
+        // Status will advance to .connected → .linked via didConnect → didDiscoverCharacteristics.
         log.info("Auto-reconnecting to \(peripheral.identifier)")
-        status = .connecting
         central.connect(peripheral, options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey: true])
     }
 }
@@ -182,15 +188,18 @@ extension BLEManager : CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
         guard let services = peripheral.services else { return }
 
+        // Identify device type — but do NOT set .linked yet.
+        // .linked fires only after ALL characteristics are discovered.
         services.forEach { service in
             deviceRegistry.deviceTypeForService(uuid: service.uuid).map { deviceType in
-                // Reuse existing device across reconnects — session state survives transport drops
                 connectedDevice = connectedDevice
                     ?? deviceType.init(bleManager: self, name: peripheral.name ?? peripheral.identifier.uuidString)
-                status = .linked
             }
         }
 
+        // Start characteristic discovery for every service.
+        // pendingServiceDiscovery counts down in didDiscoverCharacteristicsFor.
+        pendingServiceDiscovery = services.count
         services.forEach { service in
             log.debug("Discovered service \(service)")
             servicesRegistry[service.uuid] = service
@@ -212,6 +221,14 @@ extension BLEManager : CBPeripheralDelegate {
                 ? { log.debug("Asking for notifications"); peripheral.setNotifyValue(true, for: c); peripheral.readValue(for: c) }()
                 : peripheral.readValue(for: c)
         }
+
+        // .linked fires only when ALL services have reported their characteristics.
+        // This guarantees characteristicsRegistry is complete — downstream code
+        // can safely call setNotify/writeValue/readValue for any characteristic.
+        pendingServiceDiscovery -= 1
+        guard pendingServiceDiscovery <= 0, connectedDevice != nil else { return }
+        log.info("All characteristics discovered, setting linked")
+        status = .linked
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?) {
