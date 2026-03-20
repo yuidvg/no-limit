@@ -336,6 +336,14 @@ final class StorageSyncManager: ObservableObject {
         )
 
         state = .syncing
+
+        // Timeout: if no data arrives within 10s, the READ command likely failed.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self, self.state == .syncing, self.progress.receivedBytes == 0 else { return }
+            self.log.error("[SDSync] Timeout: no data received within 10 seconds")
+            self.tearDown()
+            self.state = .error("Timeout: no data received")
+        }
         progress = StorageSyncProgress(
             totalBytes: totalBytes > offset ? totalBytes - offset : 0,
             receivedBytes: 0, frameCount: 0, startedAt: syncStartedAt
@@ -395,6 +403,15 @@ final class StorageSyncManager: ObservableObject {
                 let elapsed = Date().timeIntervalSince(syncStartedAt)
                 let rate = elapsed > 0 ? Double(acc.receivedBytes) / elapsed / 1024.0 : 0
                 log.info("[SDSync] Done: \(acc.frameCount) frames, \(acc.receivedBytes) bytes in \(String(format: "%.1f", elapsed))s (\(String(format: "%.1f", rate)) KB/s)")
+                // Clear SD card — fire-and-forget. If DELETE fails, data stays and
+                // re-syncs next time. Send BEFORE tearDown (needs characteristicUUID).
+                characteristicUUID.map { uuid in
+                    bleManager?.writeValue(
+                        data: StorageCommand.build(command: StorageCommand.delete),
+                        forCharacteristic: uuid
+                    )
+                    log.info("[SDSync] DELETE sent after successful transfer")
+                }
                 tearDown()
                 state = .completed
 
