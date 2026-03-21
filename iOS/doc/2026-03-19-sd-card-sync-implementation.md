@@ -290,7 +290,53 @@ Heartbeat、タイムアウト、エラー回復、同期完了後の SD カー�
 
 ---
 
-## Phase 5: 常時録音 — データ消失ゼロへ
+## Phase 5: Capture Timestamp SSOT — 録音時刻の正規化
+
+### Overview
+
+現状、ファイル名は「iPhone 側の操作時刻」を反映しており、「デバイスが音声をキャプチャした時刻」ではない。SD sync で数時間前の音声が今日の timestamp で保存される。Phase 6 で live stream + SD sync の 2 経路が同時に動くと、capture timestamp なしではデータの identity が失われる。
+
+**原則**: capture timestamp が SSOT。sync 時刻・受信時刻はメタデータ。
+
+### 実験 5.1: fw 3.0.15 で timerStart が取れるか
+
+StorageInfo read (`30295782`) の 3rd word (byte 8-11) が存在するか確認。
+
+**変更**: `Friend.storageInfoUpdated` で `data.count >= 12` の場合に 3rd u32 をログ出力。
+
+```swift
+let timerStart: UInt32? = data.count >= 12
+    ? data.withUnsafeBytes { $0.load(fromByteOffset: 8, as: UInt32.self) }
+    : nil
+log.info("[StorageInfo] timerStart=\(String(describing: timerStart))")
+```
+
+**検証**: ログで `timerStart` が epoch 秒として妥当な値か確認（2026 年 = ~1.77 × 10⁹）。
+
+### 実験 5.2: timerStart が取れない場合の推定精度
+
+`estimatedCaptureStart = now - (totalBytes / frameSize / fps)` で推定し、実際の録音開始時刻と比較。
+
+- Omi を既知の時刻に BLE 圏外に置く → 圏内に戻す → 推定値と実際の差を測定
+- Opus 8kHz: frameSize ≈ 80 bytes, fps = 100 → 1 秒 ≈ 8000 bytes
+
+### 実験 5.3: ファイル名とメタデータの正規化
+
+実験 5.1/5.2 の結果に基づき:
+- SD sync ファイル: `SDSync_{captureStart}_{captureEnd}.wav` または epoch ベース
+- リアルタイム録音: `Recording_{captureStart}.wav`（現状とほぼ同じ、BLE 受信時刻 ≈ capture time）
+- Recording モデルに `captureStartDate` / `captureEndDate` を追加
+
+### Success Criteria:
+
+#### Manual Verification:
+- [ ] StorageInfo の 3rd word の有無が判明
+- [ ] SD sync ファイルの名前が capture 時刻を反映
+- [ ] 推定精度が ±1 分以内（許容範囲の判断材料）
+
+---
+
+## Phase 6: 常時録音 — データ消失ゼロへ
 
 ### Overview
 
@@ -334,7 +380,7 @@ After: 録音ボタン = 不要（常時録音）。UI は状態表示のみ。
 
 ---
 
-## Phase 6: SD カードクリーンサイクル — 小量データで全工程検証
+## Phase 7: SD カードクリーンサイクル — 小量データで全工程検証
 
 ### Overview
 
@@ -368,7 +414,7 @@ After: 録音ボタン = 不要（常時録音）。UI は状態表示のみ。
 
 ---
 
-## Phase 7: バックグラウンド耐久テスト
+## Phase 8: バックグラウンド耐久テスト
 
 ### Overview
 
@@ -389,9 +435,23 @@ AVAudioSession keep-alive + bluetooth-central バックグラウンドモード�
 - 24 分で死ぬ → SD sync が生命線。sync スループットの最適化が重要
 - 4 時間以上継続 → Limitless 相当の信頼性達成
 
+### Omi アプリとの比較ベースライン (2026-03-21 調査)
+
+Omi (Flutter) の実態を調査した結果、**SD sync はフォアグラウンド・手動起動のみ**。バックグラウンドでの SD sync は一切実装されていない。BLE 維持は `bluetooth-central` BGモードのみに依存し、`flutter_foreground_task` による位置情報ポーリング（5分毎）が Dart isolate を延命させる副作用で多少持っている程度。つまり Phase 8 で 30 分持てば Omi の全能力を超える。
+
+### 追加テストケース (2026-03-21 追加)
+
+**実験 8a: 無音バッファなしでの動作確認**
+
+リアルタイム音声の GATT 通知は ~20ms 間隔。この頻度なら各通知が `bluetooth-central` の実行ウィンドウをリフレッシュし続け、無音バッファなしでもサスペンドされない可能性がある。`AudioSessionManager.activate()` を呼ばずに同じ耐久テストを実施し、無音バッファが実際にどの程度「保険」として効いているか定量化する。
+
+**実験 8b: 音楽アプリ併用テスト**
+
+現在の実装は `.mixWithOthers` オプション付き（`AudioSessionManager.swift:30`）で、他アプリの音声と共存する設計。Apple Music / Spotify を再生しながらバックグラウンド耐久テストを実施し、(1) 音楽が中断されないこと、(2) BLE sync が影響を受けないことを検証する。
+
 ### 依存する iOS 機構
 
-- `AVAudioSession.Category.playback` + silent playback (実装済)
+- `AVAudioSession.Category.playback` + silent playback + `.mixWithOthers` (実装済)
 - `bluetooth-central` background mode (実装済)
 - `CBCentralManagerOptionRestoreIdentifierKey` State Restoration (実装済)
 
@@ -401,10 +461,12 @@ AVAudioSession keep-alive + bluetooth-central バックグラウンドモード�
 - [ ] バックグラウンドで 30 分以上 sync 継続
 - [ ] バックグラウンドで BLE 切断 → 自動再接続 → sync 再開
 - [ ] iOS がアプリ終了 → State Restoration → sync 再開（最も困難なケース）
+- [ ] (8a) 無音バッファなしでの持続時間を測定
+- [ ] (8b) 音楽再生中に sync + live stream が正常動作
 
 ---
 
-## Phase 8: ファームウェア改造 — Store-and-Forward の正しい実装
+## Phase 9: ファームウェア改造 — Store-and-Forward の正しい実装
 
 ### Overview
 
@@ -456,9 +518,9 @@ if (conn && is_subscribed) {
 
 ### 前提条件
 
-- Phase 6 (clean cycle) と Phase 7 (background) の結果次第で優先度が変わる
-- Phase 7 でバックグラウンドが 4 時間以上持つなら、firmware 改造の urgency は低い
-- Phase 7 で 24 分で死ぬなら、firmware 改造が最優先になる
+- Phase 7 (clean cycle) と Phase 8 (background) の結果次第で優先度が変わる
+- Phase 8 でバックグラウンドが 4 時間以上持つなら、firmware 改造の urgency は低い
+- Phase 8 で 24 分で死ぬなら、firmware 改造が最優先になる
 
 ### Success Criteria:
 
