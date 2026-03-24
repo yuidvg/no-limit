@@ -1,0 +1,11 @@
+// Centralized Swift compiler strictness.
+// Keep this file shared across app and tests so language mode does not drift.
+
+SWIFT_VERSION = 5.0
+SWIFT_STRICT_CONCURRENCY = complete
+OTHER_SWIFT_FLAGS = $(inherited) -warn-concurrency -enable-actor-data-race-checks
+
+// Keep warnings-as-errors at the target layer so SwiftPM dependencies using
+// -suppress-warnings do not conflict with project-wide strictness.
+SWIFT_TREAT_WARNINGS_AS_ERRORS = NO
+GCC_TREAT_WARNINGS_AS_ERRORS = NO

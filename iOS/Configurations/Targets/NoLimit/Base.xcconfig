@@ -1,0 +1,49 @@
+#include "../../Shared/SwiftCompiler.xcconfig"
+
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor
+CODE_SIGN_ENTITLEMENTS = no-limit/no-limit.entitlements
+CODE_SIGN_IDENTITY = Apple Development
+CODE_SIGN_STYLE = Automatic
+CURRENT_PROJECT_VERSION = 3
+DEAD_CODE_STRIPPING = YES
+DEVELOPMENT_ASSET_PATHS = "no-limit/Preview Content"
+DEVELOPMENT_TEAM = GV8696DD53
+ENABLE_APP_SANDBOX = YES
+ENABLE_HARDENED_RUNTIME = YES
+ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES
+ENABLE_PREVIEWS = YES
+ENABLE_RESOURCE_ACCESS_BLUETOOTH = YES
+ENABLE_USER_SELECTED_FILES = readonly
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_FILE = no-limit/Info.plist
+INFOPLIST_KEY_CFBundleDisplayName = no-limit
+INFOPLIST_KEY_CFBundleName = no-limit
+INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO
+INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES
+INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = Omi デバイスからの音声ストリーミングに使用します
+INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = Speech recognition is used to transcribe recording text on device.
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*] = YES
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*] = YES
+INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*] = YES
+INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*] = YES
+INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*] = YES
+INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*] = YES
+INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*] = UIStatusBarStyleDefault
+INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*] = UIStatusBarStyleDefault
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+IPHONEOS_DEPLOYMENT_TARGET = 17.4
+LD_RUNPATH_SEARCH_PATHS = @executable_path/Frameworks
+LD_RUNPATH_SEARCH_PATHS[sdk=macosx*] = @executable_path/../Frameworks
+MACOSX_DEPLOYMENT_TARGET = 14.4
+MARKETING_VERSION = 1.0
+PRODUCT_BUNDLE_IDENTIFIER = com.plural-reality.no-limit
+PRODUCT_MODULE_NAME = NoLimit
+PRODUCT_NAME = no-limit
+PROVISIONING_PROFILE_SPECIFIER =
+SDKROOT = auto
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator macosx
+SWIFT_EMIT_LOC_STRINGS = YES
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
+TARGETED_DEVICE_FAMILY = 1,2
