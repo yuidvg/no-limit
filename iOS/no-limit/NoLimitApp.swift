@@ -1,6 +1,6 @@
 //
-//  PALAppApp.swift
-//  PALApp
+//  NoLimitApp.swift
+//  no-limit
 //
 //  Created by Eric Bariaux on 27/04/2024.
 //
@@ -9,7 +9,7 @@ import SwiftData
 import SwiftUI
 
 @main
-struct PALAppApp: App {
+struct NoLimitApp: App {
 
     init() {
         WearableDeviceRegistry.shared.registerDevice(wearable: Friend.self)

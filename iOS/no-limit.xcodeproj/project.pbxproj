@@ -34,7 +34,7 @@
 		91D4BC522C406B7D00703F74 /* PacketCounter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91D4BC512C406B7D00703F74 /* PacketCounter.swift */; };
 		91D4BC542C406C3D00703F74 /* PacketCounterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91D4BC532C406C3D00703F74 /* PacketCounterTests.swift */; };
 		91E0D3902C4AD014000DB0C9 /* RecordingsAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91E0D38F2C4AD014000DB0C9 /* RecordingsAPI.swift */; };
-		91EFC5532BDCEFBB0098D265 /* PALAppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91EFC5522BDCEFBB0098D265 /* PALAppApp.swift */; };
+		91EFC5532BDCEFBB0098D265 /* NoLimitApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91EFC5522BDCEFBB0098D265 /* NoLimitApp.swift */; };
 		91EFC5552BDCEFBB0098D265 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91EFC5542BDCEFBB0098D265 /* ContentView.swift */; };
 		91EFC5572BDCEFBC0098D265 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 91EFC5562BDCEFBC0098D265 /* Assets.xcassets */; };
 		91EFC55B2BDCEFBC0098D265 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 91EFC55A2BDCEFBC0098D265 /* Preview Assets.xcassets */; };
@@ -56,7 +56,7 @@
 			containerPortal = 91EFC5472BDCEFBB0098D265 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 91EFC54E2BDCEFBB0098D265;
-			remoteInfo = PALApp;
+			remoteInfo = NoLimit;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -81,17 +81,17 @@
 		91C5905C2C353F2900721380 /* WearableDeviceRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WearableDeviceRegistry.swift; sourceTree = "<group>"; };
 		91CFACEB2C36959F0058A08C /* WearableDeviceSelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WearableDeviceSelectionView.swift; sourceTree = "<group>"; };
 		91CFACED2C36966E0058A08C /* BLEScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEScanner.swift; sourceTree = "<group>"; };
-		91CFACF52C37E76C0058A08C /* PALAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PALAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		91CFACF52C37E76C0058A08C /* NoLimitTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NoLimitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		91CFACFE2C37E7880058A08C /* BatteryLevelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryLevelTests.swift; sourceTree = "<group>"; };
 		91CFAD002C37EBC10058A08C /* WearableDeviceHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WearableDeviceHeaderView.swift; sourceTree = "<group>"; };
 		91D4BC512C406B7D00703F74 /* PacketCounter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketCounter.swift; sourceTree = "<group>"; };
 		91D4BC532C406C3D00703F74 /* PacketCounterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketCounterTests.swift; sourceTree = "<group>"; };
 		91E0D38F2C4AD014000DB0C9 /* RecordingsAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsAPI.swift; sourceTree = "<group>"; };
-		91EFC54F2BDCEFBB0098D265 /* PALApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PALApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		91EFC5522BDCEFBB0098D265 /* PALAppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PALAppApp.swift; sourceTree = "<group>"; };
+		91EFC54F2BDCEFBB0098D265 /* no-limit.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "no-limit.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		91EFC5522BDCEFBB0098D265 /* NoLimitApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoLimitApp.swift; sourceTree = "<group>"; };
 		91EFC5542BDCEFBB0098D265 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		91EFC5562BDCEFBC0098D265 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		91EFC5582BDCEFBC0098D265 /* PALApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PALApp.entitlements; sourceTree = "<group>"; };
+		91EFC5582BDCEFBC0098D265 /* no-limit.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "no-limit.entitlements"; sourceTree = "<group>"; };
 		91EFC55A2BDCEFBC0098D265 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		91EFC5612BDCEFE30098D265 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		91EFC5622BDCF04B0098D265 /* BLEManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEManager.swift; sourceTree = "<group>"; };
@@ -173,13 +173,13 @@
 			path = WearableDevices;
 			sourceTree = "<group>";
 		};
-		91CFACF62C37E76C0058A08C /* PALAppTests */ = {
+		91CFACF62C37E76C0058A08C /* NoLimitTests */ = {
 			isa = PBXGroup;
 			children = (
 				91CFACFE2C37E7880058A08C /* BatteryLevelTests.swift */,
 				91D4BC532C406C3D00703F74 /* PacketCounterTests.swift */,
 			);
-			path = PALAppTests;
+			path = NoLimitTests;
 			sourceTree = "<group>";
 		};
 		91E0D38E2C4ACFFD000DB0C9 /* ServerAPI */ = {
@@ -194,8 +194,8 @@
 			isa = PBXGroup;
 			children = (
 				BAC48E402F6BB70E005B4E41 /* doc */,
-				91EFC5512BDCEFBB0098D265 /* PALApp */,
-				91CFACF62C37E76C0058A08C /* PALAppTests */,
+				91EFC5512BDCEFBB0098D265 /* no-limit */,
+				91CFACF62C37E76C0058A08C /* NoLimitTests */,
 				91EFC5502BDCEFBB0098D265 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -203,20 +203,20 @@
 		91EFC5502BDCEFBB0098D265 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				91EFC54F2BDCEFBB0098D265 /* PALApp.app */,
-				91CFACF52C37E76C0058A08C /* PALAppTests.xctest */,
+				91EFC54F2BDCEFBB0098D265 /* no-limit.app */,
+				91CFACF52C37E76C0058A08C /* NoLimitTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		91EFC5512BDCEFBB0098D265 /* PALApp */ = {
+		91EFC5512BDCEFBB0098D265 /* no-limit */ = {
 			isa = PBXGroup;
 			children = (
 				91EFC5612BDCEFE30098D265 /* Info.plist */,
-				91EFC5522BDCEFBB0098D265 /* PALAppApp.swift */,
+				91EFC5522BDCEFBB0098D265 /* NoLimitApp.swift */,
 				91EFC5542BDCEFBB0098D265 /* ContentView.swift */,
 				91EFC5562BDCEFBC0098D265 /* Assets.xcassets */,
-				91EFC5582BDCEFBC0098D265 /* PALApp.entitlements */,
+				91EFC5582BDCEFBC0098D265 /* no-limit.entitlements */,
 				91EFC5592BDCEFBC0098D265 /* Preview Content */,
 				91C5905B2C353F0700721380 /* WearableDevices */,
 				9157F0332C3A9D3A00F4A5C6 /* BLE */,
@@ -241,7 +241,7 @@
 				BA9A32922F5DE57C00000001 /* StorageSyncManager.swift */,
 				BA9A32943F5DE57C00000002 /* StorageSyncView.swift */,
 			);
-			path = PALApp;
+			path = "no-limit";
 			sourceTree = "<group>";
 		};
 		91EFC5592BDCEFBC0098D265 /* Preview Content */ = {
@@ -255,9 +255,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		91CFACF42C37E76C0058A08C /* PALAppTests */ = {
+		91CFACF42C37E76C0058A08C /* NoLimitTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 91CFACFB2C37E76C0058A08C /* Build configuration list for PBXNativeTarget "PALAppTests" */;
+			buildConfigurationList = 91CFACFB2C37E76C0058A08C /* Build configuration list for PBXNativeTarget "NoLimitTests" */;
 			buildPhases = (
 				91CFACF12C37E76C0058A08C /* Sources */,
 				91CFACF22C37E76C0058A08C /* Frameworks */,
@@ -268,14 +268,14 @@
 			dependencies = (
 				91CFACFA2C37E76C0058A08C /* PBXTargetDependency */,
 			);
-			name = PALAppTests;
-			productName = PALAppTests;
-			productReference = 91CFACF52C37E76C0058A08C /* PALAppTests.xctest */;
+			name = NoLimitTests;
+			productName = NoLimitTests;
+			productReference = 91CFACF52C37E76C0058A08C /* NoLimitTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
-		91EFC54E2BDCEFBB0098D265 /* PALApp */ = {
+		91EFC54E2BDCEFBB0098D265 /* NoLimit */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 91EFC55E2BDCEFBC0098D265 /* Build configuration list for PBXNativeTarget "PALApp" */;
+			buildConfigurationList = 91EFC55E2BDCEFBC0098D265 /* Build configuration list for PBXNativeTarget "NoLimit" */;
 			buildPhases = (
 				91EFC54B2BDCEFBB0098D265 /* Sources */,
 				91EFC54C2BDCEFBB0098D265 /* Frameworks */,
@@ -285,13 +285,13 @@
 			);
 			dependencies = (
 			);
-			name = PALApp;
+			name = NoLimit;
 			packageProductDependencies = (
 				916F8BB02C2948C40017E0EA /* Copus */,
 				916F8BB22C2948C40017E0EA /* Opus */,
 			);
-			productName = PALApp;
-			productReference = 91EFC54F2BDCEFBB0098D265 /* PALApp.app */;
+			productName = "no-limit";
+			productReference = 91EFC54F2BDCEFBB0098D265 /* no-limit.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -313,7 +313,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 91EFC54A2BDCEFBB0098D265 /* Build configuration list for PBXProject "PALApp" */;
+			buildConfigurationList = 91EFC54A2BDCEFBB0098D265 /* Build configuration list for PBXProject "no-limit" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -329,8 +329,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				91EFC54E2BDCEFBB0098D265 /* PALApp */,
-				91CFACF42C37E76C0058A08C /* PALAppTests */,
+				91EFC54E2BDCEFBB0098D265 /* NoLimit */,
+				91CFACF42C37E76C0058A08C /* NoLimitTests */,
 			);
 		};
 /* End PBXProject section */
@@ -399,7 +399,7 @@
 				91BC88942C214ABE0061AB2F /* RecordingPlayerView.swift in Sources */,
 				91EFC5652BDCFB8C0098D265 /* WearableDevice.swift in Sources */,
 				9157F0322C3838F300F4A5C6 /* ConfigurationRepository.swift in Sources */,
-				91EFC5532BDCEFBB0098D265 /* PALAppApp.swift in Sources */,
+				91EFC5532BDCEFBB0098D265 /* NoLimitApp.swift in Sources */,
 				91EFC56D2BDF68520098D265 /* Recording.swift in Sources */,
 				91C5903B2C33D5CD00721380 /* SettingsView.swift in Sources */,
 				917C2B262C53DEA30030C51F /* EditUserDeviceView.swift in Sources */,
@@ -411,7 +411,7 @@
 /* Begin PBXTargetDependency section */
 		91CFACFA2C37E76C0058A08C /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 91EFC54E2BDCEFBB0098D265 /* PALApp */;
+			target = 91EFC54E2BDCEFBB0098D265 /* NoLimit */;
 			targetProxy = 91CFACF92C37E76C0058A08C /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -428,14 +428,15 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
 				MACOSX_DEPLOYMENT_TARGET = 14.5;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = be.nelcea.PALAppTests;
+				PRODUCT_BUNDLE_IDENTIFIER = be.nelcea.NoLimitTests;
+				PRODUCT_MODULE_NAME = NoLimitTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PALApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PALApp";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/no-limit.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/no-limit";
 			};
 			name = Debug;
 		};
@@ -450,14 +451,15 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
 				MACOSX_DEPLOYMENT_TARGET = 14.5;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = be.nelcea.PALAppTests;
+				PRODUCT_BUNDLE_IDENTIFIER = be.nelcea.NoLimitTests;
+				PRODUCT_MODULE_NAME = NoLimitTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PALApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PALApp";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/no-limit.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/no-limit";
 			};
 			name = Release;
 		};
@@ -582,18 +584,21 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = PALApp/PALApp.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "no-limit/no-limit.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 3;
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_ASSET_PATHS = "\"PALApp/Preview Content\"";
+				DEVELOPMENT_ASSET_PATHS = "\"no-limit/Preview Content\"";
 				DEVELOPMENT_TEAM = GV8696DD53;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = PALApp/Info.plist;
+				INFOPLIST_FILE = "no-limit/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "no-limit";
+				INFOPLIST_KEY_CFBundleName = "no-limit";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Omi デバイスからの音声ストリーミングに使用します";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speech recognition is used to transcribe recording text on device.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -611,8 +616,9 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.4;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.yui.reliable-omi-dev";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.plural-reality.no-limit";
+				PRODUCT_MODULE_NAME = NoLimit;
+				PRODUCT_NAME = "no-limit";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -627,18 +633,21 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = PALApp/PALApp.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "no-limit/no-limit.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 3;
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_ASSET_PATHS = "\"PALApp/Preview Content\"";
+				DEVELOPMENT_ASSET_PATHS = "\"no-limit/Preview Content\"";
 				DEVELOPMENT_TEAM = GV8696DD53;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = PALApp/Info.plist;
+				INFOPLIST_FILE = "no-limit/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "no-limit";
+				INFOPLIST_KEY_CFBundleName = "no-limit";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Omi デバイスからの音声ストリーミングに使用します";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speech recognition is used to transcribe recording text on device.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -656,8 +665,9 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.4;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.yui.reliable-omi-dev";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.plural-reality.no-limit";
+				PRODUCT_MODULE_NAME = NoLimit;
+				PRODUCT_NAME = "no-limit";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -670,7 +680,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		91CFACFB2C37E76C0058A08C /* Build configuration list for PBXNativeTarget "PALAppTests" */ = {
+		91CFACFB2C37E76C0058A08C /* Build configuration list for PBXNativeTarget "NoLimitTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				91CFACFC2C37E76C0058A08C /* Debug */,
@@ -679,7 +689,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		91EFC54A2BDCEFBB0098D265 /* Build configuration list for PBXProject "PALApp" */ = {
+		91EFC54A2BDCEFBB0098D265 /* Build configuration list for PBXProject "no-limit" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				91EFC55C2BDCEFBC0098D265 /* Debug */,
@@ -688,7 +698,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		91EFC55E2BDCEFBC0098D265 /* Build configuration list for PBXNativeTarget "PALApp" */ = {
+		91EFC55E2BDCEFBC0098D265 /* Build configuration list for PBXNativeTarget "NoLimit" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				91EFC55F2BDCEFBC0098D265 /* Debug */,

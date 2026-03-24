@@ -1,12 +1,12 @@
 //
 //  BatteryLevelTests.swift
-//  PALAppTests
+//  NoLimitTests
 //
 //  Created by Eric Bariaux on 05/07/2024.
 //
 
 import XCTest
-@testable import PALApp
+@testable import NoLimit
 
 final class BatteryLevelTests: XCTestCase {
 

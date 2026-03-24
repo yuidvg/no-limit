@@ -42,7 +42,7 @@ Discovered characteristic ... UUID = 30295783-4301-EABD-2904-2849ADFEAE43, prope
 (440 byte packets × 多数)
 [SDSync] Heartbeat at 35200 bytes, 326 frames
 The operation couldn't be completed. (Opus.Opus.Error error -4.)
-[SDSync] Decode/write error: The operation couldn't be completed. (PALApp.CodecError error 1.)
+[SDSync] Decode/write error: The operation couldn't be completed. (NoLimit.CodecError error 1.)
 ```
 
 - Opus error -4 (INVALID_PACKET) で `reduce` 内の `try` がバッチ全体 (500 frames) を破棄

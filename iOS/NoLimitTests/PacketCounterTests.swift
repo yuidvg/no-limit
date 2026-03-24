@@ -1,12 +1,12 @@
 //
 //  PacketCounterTests.swift
-//  PALAppTests
+//  NoLimitTests
 //
 //  Created by Eric Bariaux on 11/07/2024.
 //
 
 import XCTest
-@testable import PALApp
+@testable import NoLimit
 
 final class PacketCounterTests: XCTestCase {
 
