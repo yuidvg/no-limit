@@ -27,7 +27,7 @@ struct RecordingsAPI {
         
         // Should do a get before post (or use option, or can I use ETag or something like that ?)
         print("requesting...")
-        let (data, response) = try await URLSession.shared.data (for: urlRequest)
+        let (_, response) = try await URLSession.shared.data (for: urlRequest)
         print(response)
         guard let httpResponse = response as? HTTPURLResponse else {
             print("Error")
@@ -69,7 +69,7 @@ struct RecordingsAPI {
         print("pushing...")
         let (data, response) = try await URLSession.shared.data (for: urlRequest)
         print(response)
-        print(String(data: data, encoding: .utf8))
+        print(String(data: data, encoding: .utf8) ?? "")
     }
 
     func doesAudioExistOnServer(recording: Recording) async throws -> Bool {
@@ -77,8 +77,6 @@ struct RecordingsAPI {
             print("Invalid base URL")
             throw RecordingAPIError.generic
         }
-        let queryByFilename = URLQueryItem(name: "filename", value: recording.filename)
-        
         urlComponents.path.append("/recordings")
         urlComponents.path.append("/\(recording.id)")
         urlComponents.path.append("/audio")
@@ -91,9 +89,8 @@ struct RecordingsAPI {
         urlRequest.httpMethod = "HEAD"
 
         print("checking audio...")
-        let (data, response) = try await URLSession.shared.data (for: urlRequest)
+        let (_, response) = try await URLSession.shared.data (for: urlRequest)
         print(response)
-        print(String(data: data, encoding: .utf8))
 
         guard let httpResponse = response as? HTTPURLResponse else {
             print("Error")
@@ -134,11 +131,10 @@ struct RecordingsAPI {
         print("pushing audio...")
         let (data, response) = try await URLSession.shared.data (for: urlRequest)
         print(response)
-        print(String(data: data, encoding: .utf8))
+        print(String(data: data, encoding: .utf8) ?? "")
     }
 }
 
 enum RecordingAPIError: Error {
     case generic
 }
-

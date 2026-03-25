@@ -9,6 +9,7 @@ import Combine
 import Foundation
 import SwiftData
 
+@MainActor
 class RecordingManager: ObservableObject {
 
     var wearable: WearableDevice?
@@ -28,7 +29,7 @@ class RecordingManager: ObservableObject {
 
     private var pipelineObserver: AnyCancellable?
 
-    static func getDocumentsDirectory() -> URL {
+    nonisolated static func getDocumentsDirectory() -> URL {
         let paths = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)
         return paths[0]
     }
@@ -63,12 +64,9 @@ class RecordingManager: ObservableObject {
         let fm = FileManager.default
         do {
             let files = try fm.contentsOfDirectory(atPath: Self.getDocumentsDirectory().path())
-            try files.forEach { filename in
-                let descriptor = FetchDescriptor<Recording>(
-                    predicate: #Predicate { $0.filename == filename }
-                )
-                let recordings = try modelContext.fetch(descriptor)
-                guard recordings.isEmpty else { return }
+            let knownFilenames = Set(try modelContext.fetch(FetchDescriptor<Recording>()).map(\.filename))
+            files.forEach { filename in
+                guard !knownFilenames.contains(filename) else { return }
                 print("Missing DB entry \(filename)")
                 let recording = Recording(filename: filename)
                 recording.readInfo()

@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct PacketCounter {
+struct PacketCounter: Sendable {
     private(set) var lastPacketNumber: UInt16?
     private var gapAllowed = false
 
@@ -35,6 +35,6 @@ struct PacketCounter {
     }
 }
 
-enum PacketCounterError: Error {
+enum PacketCounterError: Error, Sendable {
     case invalidSequenceNumber
 }

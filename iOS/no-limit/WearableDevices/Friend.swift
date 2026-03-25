@@ -7,13 +7,13 @@
 
 import Foundation
 import CoreBluetooth
-import Combine
+@preconcurrency import Combine
 import AVFoundation
 import os
 
 /// Atomic representation of SD card storage state.
 /// nil = not yet read. No separate boolean — hasUnsyncedData is derived.
-struct StorageInfo: Equatable {
+struct StorageInfo: Equatable, Sendable {
     let totalBytes: UInt32
     let offset: UInt32
 
@@ -25,14 +25,14 @@ class Friend : WearableDevice, BatteryInformation {
     let log = Logger(subsystem: "com.pluralreality.omi", category: "Friend")
 
     // MARK: - Audio Service UUIDs
-    static let audioServiceUUID = CBUUID(string: "19B10000-E8F2-537E-4F6C-D104768A1214")
-    static let audioCharacteristicUUID = CBUUID(string: "19B10001-E8F2-537E-4F6C-D104768A1214")
-    private static let audioCodecCharacteristicUUID = CBUUID(string: "19B10002-E8F2-537E-4F6C-D104768A1214")
+    static var audioServiceUUID: CBUUID { CBUUID(string: "19B10000-E8F2-537E-4F6C-D104768A1214") }
+    static var audioCharacteristicUUID: CBUUID { CBUUID(string: "19B10001-E8F2-537E-4F6C-D104768A1214") }
+    private static var audioCodecCharacteristicUUID: CBUUID { CBUUID(string: "19B10002-E8F2-537E-4F6C-D104768A1214") }
 
     // MARK: - Storage Service UUIDs (SD card sync)
-    static let storageServiceUUID = CBUUID(string: "30295780-4301-EABD-2904-2849ADFEAE43")
-    static let storageDataCharacteristicUUID = CBUUID(string: "30295781-4301-EABD-2904-2849ADFEAE43")
-    static let storageReadControlCharacteristicUUID = CBUUID(string: "30295782-4301-EABD-2904-2849ADFEAE43")
+    static var storageServiceUUID: CBUUID { CBUUID(string: "30295780-4301-EABD-2904-2849ADFEAE43") }
+    static var storageDataCharacteristicUUID: CBUUID { CBUUID(string: "30295781-4301-EABD-2904-2849ADFEAE43") }
+    static var storageReadControlCharacteristicUUID: CBUUID { CBUUID(string: "30295782-4301-EABD-2904-2849ADFEAE43") }
 
     private var cancellable: Cancellable?
 
@@ -51,10 +51,10 @@ class Friend : WearableDevice, BatteryInformation {
     
     required init(bleManager: BLEManager, name: String) {
         super.init(bleManager: bleManager, name: name)
-        cancellable = bleManager.valueChanges.sink(receiveCompletion: { (error) in
-        }, receiveValue: { [weak self] (value) in
+        cancellable = bleManager.valueChanges.sink(receiveCompletion: { _ in
+        }, receiveValue: { [weak self] value in
             let (uuid, data) = value
-            
+
             switch uuid {
             case BatteryService.batteryLevelCharacteristicUUID:
                 self?.batteryCharacteristicUpdated(data: data)

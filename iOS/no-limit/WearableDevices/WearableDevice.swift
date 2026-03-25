@@ -50,15 +50,11 @@ protocol BatteryInformation {
 
 }
 
-class AudioPacket {
+struct AudioPacket: Sendable {
     var packetData = Data()
-    var packetNumber: UInt16
-    
-    init(packetNumber: UInt16) {
-        self.packetNumber = packetNumber
-    }
+    let packetNumber: UInt16
 
-    func append(data: Data) {
+    mutating func append(data: Data) {
         packetData.append(data)
     }
 }

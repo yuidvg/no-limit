@@ -27,14 +27,14 @@ import os
 
 // MARK: Published State (read by UI)
 
-enum StorageSyncState: Equatable {
+enum StorageSyncState: Equatable, Sendable {
     case idle
     case syncing
     case completed
     case error(String)
 }
 
-struct StorageSyncProgress: Equatable {
+struct StorageSyncProgress: Equatable, Sendable {
     let totalBytes: UInt32
     let receivedBytes: UInt32
     let frameCount: Int
@@ -66,7 +66,7 @@ enum StorageCommand {
 
 // MARK: Effects — descriptions of side effects, not executions
 
-enum SyncEffect: Equatable {
+enum SyncEffect: Equatable, Sendable {
     case flush([Data])
     case sendHeartbeat
     case transferComplete
@@ -75,7 +75,7 @@ enum SyncEffect: Equatable {
 
 // MARK: Accumulator — all pipeline state in one immutable value
 
-struct SyncAccumulator: Equatable {
+struct SyncAccumulator: Equatable, Sendable {
     let receivedBytes: UInt32
     let frameCount: Int
     let heartbeatCounter: Int
@@ -101,7 +101,7 @@ private let controlActions: [UInt8: SyncEffect] = [
 
 /// Parse a 440-byte TLV block into individual Opus frames.
 /// Block format: [size:u8][frame:bytes]... size=0: padding, size=0xFF: timestamp marker (skip 5).
-let parseStorageTLVBlock: (Data) -> [Data] = { block in
+private func parseStorageTLVBlock(_ block: Data) -> [Data] {
     var frames: [Data] = []
     var offset = 0
     while offset < block.count - 1 {
@@ -126,7 +126,7 @@ private let flushThreshold = 500
 /// The only function that computes state transitions.
 /// Returns a new accumulator with effects to execute.
 /// No I/O, no mutation, no self — pure value transformation.
-let reduceSyncPacket: (SyncAccumulator, Data) -> SyncAccumulator = { acc, data in
+private func reduceSyncPacket(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumulator {
     // Clear effects from previous tick
     let clean = SyncAccumulator(
         receivedBytes: acc.receivedBytes,
@@ -139,13 +139,13 @@ let reduceSyncPacket: (SyncAccumulator, Data) -> SyncAccumulator = { acc, data i
     return data.count == 1
         ? reduceControlResponse(clean, data[data.startIndex])
         : data.count == 440
-            ? reduceDataBlock(clean, data)
+        ? reduceDataBlock(clean, data)
             : data.count == 83
                 ? reduceLegacyBlock(clean, data)
                 : clean // unknown size — pass through unchanged
 }
 
-private let reduceControlResponse: (SyncAccumulator, UInt8) -> SyncAccumulator = { acc, code in
+private func reduceControlResponse(_ acc: SyncAccumulator, _ code: UInt8) -> SyncAccumulator {
     // ACK (0) and DELETE_OK (200) are informational — no state change
     guard let effect = controlActions[code] else { return acc }
 
@@ -163,7 +163,7 @@ private let reduceControlResponse: (SyncAccumulator, UInt8) -> SyncAccumulator =
     )
 }
 
-private let reduceDataBlock: (SyncAccumulator, Data) -> SyncAccumulator = { acc, data in
+private func reduceDataBlock(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumulator {
     let frames = parseStorageTLVBlock(data)
     let newPending = acc.pendingFrames + frames
     let newHeartbeat = acc.heartbeatCounter + 1
@@ -185,7 +185,7 @@ private let reduceDataBlock: (SyncAccumulator, Data) -> SyncAccumulator = { acc,
     )
 }
 
-private let reduceLegacyBlock: (SyncAccumulator, Data) -> SyncAccumulator = { acc, data in
+private func reduceLegacyBlock(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumulator {
     guard data.count >= 4 else { return acc }
     let amount = Int(data[data.startIndex + 3])
     let frameStart = data.startIndex + 4
@@ -204,6 +204,7 @@ private let reduceLegacyBlock: (SyncAccumulator, Data) -> SyncAccumulator = { ac
 // MARK: - Imperative Shell
 // ════════════════════════════════════════════════════════════════════
 
+@MainActor
 final class StorageSyncManager: ObservableObject {
     private let log = Logger(subsystem: "com.pluralreality.omi", category: "StorageSync")
 
@@ -474,14 +475,11 @@ final class StorageSyncManager: ObservableObject {
     private func tearDown() {
         subscription?.cancel()
         subscription = nil
+        storageObserver?.cancel()
+        storageObserver = nil
         characteristicUUID.map { bleManager?.setNotify(enabled: false, forCharacteristics: $0) }
         recordingFile = nil
         codec = nil
         characteristicUUID = nil
-    }
-
-    deinit {
-        subscription?.cancel()
-        storageObserver?.cancel()
     }
 }

@@ -10,28 +10,40 @@ import Foundation
 
 // TODO: unit tests
 
-class WearableDeviceRegistry {
+final class WearableDeviceRegistry: @unchecked Sendable {
     static let shared = WearableDeviceRegistry()
-    
-    private init() { }
-    
+
+    private let lock = NSLock()
     private var wearableRegistry: [WearableDevice.Type] = []
-    private(set) var scanServices: [CBUUID] = []
+    private var storedScanServices: [CBUUID] = []
+
+    private init() {}
 
     func registerDevice(wearable: WearableDevice.Type) {
-        if !scanServices.contains(wearable.deviceConfiguration.scanServiceUUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        if !storedScanServices.contains(wearable.deviceConfiguration.scanServiceUUID) {
             wearableRegistry.append(wearable)
-            scanServices.append(wearable.deviceConfiguration.scanServiceUUID)
+            storedScanServices.append(wearable.deviceConfiguration.scanServiceUUID)
         }
         // TODO: return error if service with same scan UUID already registered
     }
-    
+
+    var scanServices: [CBUUID] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedScanServices
+    }
+
     func deviceTypeForService(uuid serviceUUID: CBUUID) -> WearableDevice.Type? {
-        return  wearableRegistry.first(where: { $0.deviceConfiguration.scanServiceUUID == serviceUUID })
+        lock.lock()
+        defer { lock.unlock() }
+        return wearableRegistry.first(where: { $0.deviceConfiguration.scanServiceUUID == serviceUUID })
     }
 
     func deviceTypeForReference(_ reference: WearableDevice.DeviceReference) -> WearableDevice.Type? {
-        return  wearableRegistry.first(where: { $0.deviceConfiguration.reference == reference })
+        lock.lock()
+        defer { lock.unlock() }
+        return wearableRegistry.first(where: { $0.deviceConfiguration.reference == reference })
     }
-    
 }

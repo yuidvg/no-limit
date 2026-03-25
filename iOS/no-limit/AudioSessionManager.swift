@@ -13,6 +13,7 @@
 import AVFoundation
 import os
 
+@MainActor
 final class AudioSessionManager {
     static let shared = AudioSessionManager()
 

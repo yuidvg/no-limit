@@ -97,5 +97,4 @@ extension BLEScanner : CBCentralManagerDelegate {
             }
         }
     }
-    
 }

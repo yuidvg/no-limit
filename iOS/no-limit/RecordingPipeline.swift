@@ -36,7 +36,7 @@ func |> <A, B>(lhs: A, rhs: (A) -> B) -> B { rhs(lhs) }
 // MARK: - Pure Data Types
 
 /// Parsed BLE audio packet header — value type, no mutation.
-struct ParsedPacketHeader {
+struct ParsedPacketHeader: Sendable {
     let packetNumber: UInt16
     let index: UInt8
     let payload: Data
@@ -44,7 +44,7 @@ struct ParsedPacketHeader {
 
 /// Accumulator for `scan`: carries the in-progress frame across ticks.
 /// `emitted` is the frame completed on *this* tick (at most one), or nil.
-struct FrameAccumulator {
+struct FrameAccumulator: Sendable {
     let counter: PacketCounter
     let inProgress: AudioPacket?
     let emitted: AudioPacket?
@@ -55,7 +55,7 @@ struct FrameAccumulator {
 // MARK: - Pure Transform Functions
 
 /// Parse raw BLE data into a typed header. Returns nil for malformed packets.
-let parsePacketHeader: (Data) -> ParsedPacketHeader? = { data in
+private func parsePacketHeader(_ data: Data) -> ParsedPacketHeader? {
     guard data.count >= 3 else { return nil }
     let packetNumber = data.withUnsafeBytes { $0.load(as: UInt16.self) }
     let index = data.advanced(by: 2).withUnsafeBytes { $0.load(as: UInt8.self) }
@@ -72,14 +72,14 @@ let parsePacketHeader: (Data) -> ParsedPacketHeader? = { data in
 /// index > 0 → append payload to inProgress frame, emit nothing.
 ///
 /// Pure: (Accumulator, Header) → Accumulator
-let accumulateFrame: (FrameAccumulator, ParsedPacketHeader) -> FrameAccumulator = { acc, header in
+private func accumulateFrame(_ acc: FrameAccumulator, _ header: ParsedPacketHeader) -> FrameAccumulator {
     var nextCounter = acc.counter
     do { try nextCounter.checkPacketNumber(header.packetNumber) } catch { /* gap tracked in counter */ }
 
     let newPacket = { () -> AudioPacket in
-        let p = AudioPacket(packetNumber: header.packetNumber)
-        p.append(data: header.payload)
-        return p
+        var packet = AudioPacket(packetNumber: header.packetNumber)
+        packet.append(data: header.payload)
+        return packet
     }
 
     return header.index == 0
@@ -91,11 +91,12 @@ let accumulateFrame: (FrameAccumulator, ParsedPacketHeader) -> FrameAccumulator 
         : FrameAccumulator(
             counter: nextCounter,
             inProgress: acc.inProgress |> { frame in
-                frame?.append(data: header.payload)
-                return frame
+                var nextFrame = frame
+                nextFrame?.append(data: header.payload)
+                return nextFrame
             },
             emitted: nil              // no frame completed this tick
-          )
+        )
 }
 
 // MARK: - Recording Pipeline

@@ -95,7 +95,6 @@ class Recording: Identifiable {
     }
 }
 
-
 extension Recording: Hashable {
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
@@ -108,16 +107,22 @@ extension Recording: Equatable {
     }
 }
 
-extension Recording: Transferable {
+struct RecordingShareItem: Transferable, Sendable {
+    let fileURL: URL
+
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(contentType: .wav) { recording in
-            SentTransferredFile(recording.fileURL)
-        } importing: { data in
-            // TODO: write data to doc folder
-            Recording(filename: "")
+        FileRepresentation(contentType: .wav) { item in
+            SentTransferredFile(item.fileURL)
+        } importing: { _ in
+            RecordingShareItem(fileURL: URL(fileURLWithPath: ""))
         }
     }
-    
+}
+
+extension Recording {
+    var shareItem: RecordingShareItem {
+        RecordingShareItem(fileURL: fileURL)
+    }
 }
 
 extension String {

@@ -102,7 +102,7 @@ struct StorageSyncView: View {
 
 // MARK: - Pure formatting
 
-private let formatBytes: (UInt32) -> String = { bytes in
+private func formatBytes(_ bytes: UInt32) -> String {
     bytes >= 1_048_576
         ? String(format: "%.1f MB", Double(bytes) / 1_048_576.0)
         : bytes >= 1024

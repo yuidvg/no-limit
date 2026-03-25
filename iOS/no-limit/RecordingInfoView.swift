@@ -34,7 +34,7 @@ struct RecordingInfoView: View {
                     
                     Spacer()
                     
-                    ShareLink(item: recording, preview: SharePreview("Share"))
+                    ShareLink(item: recording.shareItem, preview: SharePreview(recording.name))
                         .padding(10)
                 }
             }
