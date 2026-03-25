@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+project_root="$(cd -- "${script_dir}/.." && pwd)"
+
+export PATH="/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin:${HOME:-/var/empty}/.nix-profile/bin:${PATH}"
+
+if ! command -v nix >/dev/null 2>&1; then
+  echo "error: nix command not found; install Nix or expose it to Xcode build scripts." >&2
+  exit 1
+fi
+
+cd "${project_root}"
+exec nix --option warn-dirty false --extra-experimental-features "nix-command flakes" run .#lint

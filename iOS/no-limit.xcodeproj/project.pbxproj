@@ -61,16 +61,6 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		BA9A32A02F70000000000001 /* SwiftCompiler.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = SwiftCompiler.xcconfig; sourceTree = "<group>"; };
-		BA9A32A12F70000000000002 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
-		BA9A32A22F70000000000003 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
-		BA9A32A32F70000000000004 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
-		BA9A32A42F70000000000005 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
-		BA9A32A52F70000000000006 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
-		BA9A32A62F70000000000007 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
-		BA9A32A72F70000000000008 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
-		BA9A32A82F70000000000009 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
-		BA9A32A92F7000000000000A /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		9157F02F2C38373A00F4A5C6 /* Configuration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Configuration.swift; sourceTree = "<group>"; };
 		9157F0312C3838F300F4A5C6 /* ConfigurationRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationRepository.swift; sourceTree = "<group>"; };
 		916A24912BE7694000F32E0D /* RecordingsListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsListView.swift; sourceTree = "<group>"; };
@@ -114,6 +104,16 @@
 		BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPipeline.swift; sourceTree = "<group>"; };
 		BA9A32922F5DE57C00000001 /* StorageSyncManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageSyncManager.swift; sourceTree = "<group>"; };
 		BA9A32943F5DE57C00000002 /* StorageSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageSyncView.swift; sourceTree = "<group>"; };
+		BA9A32A02F70000000000001 /* SwiftCompiler.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = SwiftCompiler.xcconfig; sourceTree = "<group>"; };
+		BA9A32A12F70000000000002 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		BA9A32A22F70000000000003 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		BA9A32A32F70000000000004 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		BA9A32A42F70000000000005 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		BA9A32A52F70000000000006 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		BA9A32A62F70000000000007 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		BA9A32A72F70000000000008 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		BA9A32A82F70000000000009 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		BA9A32A92F7000000000000A /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -140,63 +140,6 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		BA9A32AA2F7000000000000B /* Configurations */ = {
-			isa = PBXGroup;
-			children = (
-				BA9A32AB2F7000000000000C /* Shared */,
-				BA9A32AC2F7000000000000D /* Project */,
-				BA9A32AD2F7000000000000E /* Targets */,
-			);
-			path = Configurations;
-			sourceTree = "<group>";
-		};
-		BA9A32AB2F7000000000000C /* Shared */ = {
-			isa = PBXGroup;
-			children = (
-				BA9A32A02F70000000000001 /* SwiftCompiler.xcconfig */,
-			);
-			path = Shared;
-			sourceTree = "<group>";
-		};
-		BA9A32AC2F7000000000000D /* Project */ = {
-			isa = PBXGroup;
-			children = (
-				BA9A32A12F70000000000002 /* Base.xcconfig */,
-				BA9A32A22F70000000000003 /* Debug.xcconfig */,
-				BA9A32A32F70000000000004 /* Release.xcconfig */,
-			);
-			path = Project;
-			sourceTree = "<group>";
-		};
-		BA9A32AD2F7000000000000E /* Targets */ = {
-			isa = PBXGroup;
-			children = (
-				BA9A32AE2F7000000000000F /* NoLimit */,
-				BA9A32AF2F70000000000010 /* NoLimitTests */,
-			);
-			path = Targets;
-			sourceTree = "<group>";
-		};
-		BA9A32AE2F7000000000000F /* NoLimit */ = {
-			isa = PBXGroup;
-			children = (
-				BA9A32A42F70000000000005 /* Base.xcconfig */,
-				BA9A32A52F70000000000006 /* Debug.xcconfig */,
-				BA9A32A62F70000000000007 /* Release.xcconfig */,
-			);
-			path = NoLimit;
-			sourceTree = "<group>";
-		};
-		BA9A32AF2F70000000000010 /* NoLimitTests */ = {
-			isa = PBXGroup;
-			children = (
-				BA9A32A72F70000000000008 /* Base.xcconfig */,
-				BA9A32A82F70000000000009 /* Debug.xcconfig */,
-				BA9A32A92F7000000000000A /* Release.xcconfig */,
-			);
-			path = NoLimitTests;
-			sourceTree = "<group>";
-		};
 		9157F0332C3A9D3A00F4A5C6 /* BLE */ = {
 			isa = PBXGroup;
 			children = (
@@ -320,6 +263,63 @@
 			path = "Preview Content";
 			sourceTree = "<group>";
 		};
+		BA9A32AA2F7000000000000B /* Configurations */ = {
+			isa = PBXGroup;
+			children = (
+				BA9A32AB2F7000000000000C /* Shared */,
+				BA9A32AC2F7000000000000D /* Project */,
+				BA9A32AD2F7000000000000E /* Targets */,
+			);
+			path = Configurations;
+			sourceTree = "<group>";
+		};
+		BA9A32AB2F7000000000000C /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				BA9A32A02F70000000000001 /* SwiftCompiler.xcconfig */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		BA9A32AC2F7000000000000D /* Project */ = {
+			isa = PBXGroup;
+			children = (
+				BA9A32A12F70000000000002 /* Base.xcconfig */,
+				BA9A32A22F70000000000003 /* Debug.xcconfig */,
+				BA9A32A32F70000000000004 /* Release.xcconfig */,
+			);
+			path = Project;
+			sourceTree = "<group>";
+		};
+		BA9A32AD2F7000000000000E /* Targets */ = {
+			isa = PBXGroup;
+			children = (
+				BA9A32AE2F7000000000000F /* NoLimit */,
+				BA9A32AF2F70000000000010 /* NoLimitTests */,
+			);
+			path = Targets;
+			sourceTree = "<group>";
+		};
+		BA9A32AE2F7000000000000F /* NoLimit */ = {
+			isa = PBXGroup;
+			children = (
+				BA9A32A42F70000000000005 /* Base.xcconfig */,
+				BA9A32A52F70000000000006 /* Debug.xcconfig */,
+				BA9A32A62F70000000000007 /* Release.xcconfig */,
+			);
+			path = NoLimit;
+			sourceTree = "<group>";
+		};
+		BA9A32AF2F70000000000010 /* NoLimitTests */ = {
+			isa = PBXGroup;
+			children = (
+				BA9A32A72F70000000000008 /* Base.xcconfig */,
+				BA9A32A82F70000000000009 /* Debug.xcconfig */,
+				BA9A32A92F7000000000000A /* Release.xcconfig */,
+			);
+			path = NoLimitTests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -345,6 +345,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 91EFC55E2BDCEFBC0098D265 /* Build configuration list for PBXNativeTarget "NoLimit" */;
 			buildPhases = (
+				BA9A32B02F70000000000011 /* Lint */,
 				91EFC54B2BDCEFBB0098D265 /* Sources */,
 				91EFC54C2BDCEFBB0098D265 /* Frameworks */,
 				91EFC54D2BDCEFBB0098D265 /* Resources */,
@@ -402,6 +403,29 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		BA9A32B02F70000000000011 /* Lint */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = Lint;
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"$SRCROOT/scripts/xcode-lint\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXResourcesBuildPhase section */
 		91CFACF32C37E76C0058A08C /* Resources */ = {

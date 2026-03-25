@@ -1,0 +1,9 @@
+included:
+  - no-limit
+  - NoLimitTests
+
+excluded:
+  - reference
+  - no-limit.xcodeproj
+
+reporter: xcode
