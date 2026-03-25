@@ -1,9 +1,9 @@
 included:
-  - no-limit
-  - NoLimitTests
+  - noli
+  - NoliTests
 
 excluded:
   - reference
-  - no-limit.xcodeproj
+  - noli.xcodeproj
 
 reporter: xcode

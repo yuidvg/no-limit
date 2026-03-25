@@ -44,7 +44,7 @@ BLEManager が Storage Service を発見し、characteristic を登録する。F
 
 #### 1.1 Friend.swift — Storage UUID 追加
 
-**File**: `iOS/no-limit/WearableDevices/Friend.swift`
+**File**: `iOS/noli/WearableDevices/Friend.swift`
 
 ```swift
 // Storage Service UUIDs (SD card sync)
@@ -58,7 +58,7 @@ static let storageReadControlCharacteristicUUID = CBUUID(string: "30295782-4301-
 
 #### 1.2 BLEManager.swift — 複数サービスの発見
 
-**File**: `iOS/no-limit/BLE/BLEManager.swift`
+**File**: `iOS/noli/BLE/BLEManager.swift`
 
 現在 `didDiscoverServices` で最初にマッチしたサービスのみ `connectedDevice` を生成している。
 Storage Service も同一 peripheral 上にあるため、**全サービスの characteristic を発見・登録** する必要がある。
@@ -108,7 +108,7 @@ SD カードからデータを読み出す完全なコマンド・レスポン�
 
 #### 2.1 StorageSyncManager.swift（新規）
 
-**File**: `iOS/no-limit/StorageSyncManager.swift`
+**File**: `iOS/noli/StorageSyncManager.swift`
 
 ```swift
 /// SD カードからの音声データ同期を管理する。
@@ -217,7 +217,7 @@ BLE 接続確立時に自動で SD カード同期を開始し、リアルタイ
 
 #### 3.1 RecordingManager への統合
 
-**File**: `iOS/no-limit/RecordingManager.swift`
+**File**: `iOS/noli/RecordingManager.swift`
 
 ```swift
 // 新しいプロパティ
@@ -243,7 +243,7 @@ private(set) var storageSyncManager: StorageSyncManager?
 
 #### 3.3 ContentView の更新
 
-**File**: `iOS/no-limit/ContentView.swift`
+**File**: `iOS/noli/ContentView.swift`
 
 同期状態の表示を追加:
 - `syncState == .syncing` → プログレスバーまたはテキスト表示
@@ -858,6 +858,6 @@ Response: 8-12 bytes
 
 - Omi firmware storage: `reference/omi/omi/firmware/devkit/src/storage.c`
 - Omi Flutter sync: `reference/omi/app/lib/services/wals/sdcard_wal_sync.dart`
-- Current iOS app: `iOS/no-limit/RecordingPipeline.swift`, `Friend.swift`, `BLEManager.swift`
+- Current iOS app: `iOS/noli/RecordingPipeline.swift`, `Friend.swift`, `BLEManager.swift`
 - Architecture design: `iOS/doc/reliable-omi-architecture.md`
 - Limitless research: `iOS/doc/limitless-architecture.md`

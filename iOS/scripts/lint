@@ -14,7 +14,7 @@ else
   elif [ -n "${git_root}" ] && [ -f "${git_root}/.swiftlint.yml" ]; then
     project_root="${git_root}"
   else
-    echo "error: unable to locate the no-limit iOS project root." >&2
+    echo "error: unable to locate the noli iOS project root." >&2
     exit 1
   fi
 fi

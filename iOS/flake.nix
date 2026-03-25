@@ -1,5 +1,5 @@
 {
-  description = "Project-local development environment for the no-limit iOS app";
+  description = "Project-local development environment for the noli iOS app";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -40,7 +40,7 @@
               elif [ -n "''${git_root}" ] && [ -f "''${git_root}/.swiftlint.yml" ]; then
                 project_root="''${git_root}"
               else
-                echo "error: unable to locate the no-limit iOS project root." >&2
+                echo "error: unable to locate the noli iOS project root." >&2
                 exit 1
               fi
             fi
@@ -98,7 +98,7 @@
               pkgs.gitMinimal
               pkgs."swift-format"
             ];
-            text = inProject "swift-format lint --recursive --strict no-limit NoLimitTests";
+            text = inProject "swift-format lint --recursive --strict noli NoliTests";
           };
 
           format = mkTool {
@@ -107,7 +107,7 @@
               pkgs.gitMinimal
               pkgs."swift-format"
             ];
-            text = inProject "swift-format format --in-place --recursive no-limit NoLimitTests";
+            text = inProject "swift-format format --in-place --recursive noli NoliTests";
           };
 
           xbuild = mkTool {
@@ -148,10 +148,10 @@
         in
         {
           default = pkgs.devshell.mkShell {
-            name = "no-limit";
+            name = "noli";
 
             motd = ''
-              no-limit devshell
+              noli devshell
               Xcode itself stays on the host; this flake pins iOS-local CLI tooling.
             '';
 
