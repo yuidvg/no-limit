@@ -12,8 +12,8 @@ struct WearableDeviceHeaderView: View {
     @ObservedObject var wearable: WearableDevice
 
     private var batterySymbolName: String {
-        if let w = wearable as? BatteryInformation {
-            return symbolNameFor(batteryLevel: w.batteryLevel)
+        if let device = wearable as? BatteryInformation {
+            return symbolNameFor(batteryLevel: device.batteryLevel)
         }
         return "exclamationmark.octagon"
     }
@@ -44,5 +44,7 @@ func symbolNameFor(batteryLevel: UInt8) -> String {
 }
 
 #Preview {
-    WearableDeviceHeaderView(wearable: Friend(bleManager: BLEManager(deviceRegistry: WearableDeviceRegistry.shared), name: "Friend"))
+    WearableDeviceHeaderView(
+        wearable: Friend(bleManager: BLEManager(deviceRegistry: WearableDeviceRegistry.shared), name: "Friend")
+    )
 }

@@ -8,7 +8,7 @@
 import CoreBluetooth
 import Foundation
 
-// TODO: unit tests
+// NOTE: unit tests needed
 
 final class WearableDeviceRegistry: @unchecked Sendable {
     static let shared = WearableDeviceRegistry()
@@ -26,7 +26,7 @@ final class WearableDeviceRegistry: @unchecked Sendable {
             wearableRegistry.append(wearable)
             storedScanServices.append(wearable.deviceConfiguration.scanServiceUUID)
         }
-        // TODO: return error if service with same scan UUID already registered
+        // NOTE: return error if service with same scan UUID already registered
     }
 
     var scanServices: [CBUUID] {

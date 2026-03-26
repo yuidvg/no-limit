@@ -15,7 +15,9 @@ struct WearableDeviceSelectionView: View {
     @Binding var selectedDevice: UserDevice?
 
     @State private var nameDevice = false
-    @State private var tempDevice = DiscoveredDevice(name: "dummy", deviceIdentifier: UUID(), deviceType: .localMicrophone)
+    @State private var tempDevice = DiscoveredDevice(
+        name: "dummy", deviceIdentifier: UUID(), deviceType: .localMicrophone
+    )
 
     var body: some View {
         Group {
@@ -51,9 +53,10 @@ struct WearableDeviceSelectionView: View {
                     }
                     Section("Devices") {
                         ForEach(bleScanner.discoveredDevices) { device in
-                            Button(action: { () in addDevice(device)}) {
-                                Text(device.name)
-                            }
+                            Button(
+                                action: { addDevice(device) },
+                                label: { Text(device.name) }
+                            )
                         }
                     }
                     Section {
@@ -84,11 +87,19 @@ struct WearableDeviceSelectionView: View {
     }
 
     func confirmAdd() {
-        selectedDevice = UserDevice(name: tempDevice.name, deviceIdentifier: tempDevice.deviceIdentifier, deviceType: tempDevice.deviceType)
+        selectedDevice = UserDevice(
+            name: tempDevice.name,
+            deviceIdentifier: tempDevice.deviceIdentifier,
+            deviceType: tempDevice.deviceType
+        )
         dismiss()
     }
 }
 
 #Preview {
-    WearableDeviceSelectionView(selectedDevice: .constant(UserDevice(name: "", deviceIdentifier: UUID(), deviceType: .localMicrophone)))
+    WearableDeviceSelectionView(
+        selectedDevice: .constant(
+            UserDevice(name: "", deviceIdentifier: UUID(), deviceType: .localMicrophone)
+        )
+    )
 }

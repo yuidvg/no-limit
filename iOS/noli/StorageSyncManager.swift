@@ -136,12 +136,15 @@ final class StorageSyncManager: ObservableObject {
         log.info("[SDSync] Disconnected")
     }
 
-    func deleteStorage() {
-        guard let characteristicUUID else { return }
-        bleManager?.writeValue(
+    func deleteStorage(friend: Friend, bleManager: BLEManager) {
+        bleManager.writeValue(
             data: StorageCommand.build(command: StorageCommand.delete),
-            forCharacteristic: characteristicUUID
+            forCharacteristic: Friend.storageDataCharacteristicUUID
         )
         log.info("[SDSync] DELETE command sent")
+        // Re-read storage info after a brief delay for firmware to process
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            friend.readStorageInfo()
+        }
     }
 }

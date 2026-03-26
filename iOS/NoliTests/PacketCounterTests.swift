@@ -11,22 +11,22 @@ import XCTest
 final class PacketCounterTests: XCTestCase {
 
     func testValidOrder() throws {
-        var pc = PacketCounter()
-        try pc.checkPacketNumber(10)
-        try pc.checkPacketNumber(11)
+        var counter = PacketCounter()
+        try counter.checkPacketNumber(10)
+        try counter.checkPacketNumber(11)
     }
 
     func testOverflow() throws {
-        var pc = PacketCounter()
-        try pc.checkPacketNumber(UInt16.max)
-        try pc.checkPacketNumber(0)
+        var counter = PacketCounter()
+        try counter.checkPacketNumber(UInt16.max)
+        try counter.checkPacketNumber(0)
     }
 
     func testMissingPacket() throws {
-        var pc = PacketCounter()
-        try pc.checkPacketNumber(10)
+        var counter = PacketCounter()
+        try counter.checkPacketNumber(10)
         do {
-            try pc.checkPacketNumber(12)
+            try counter.checkPacketNumber(12)
             XCTFail("Should have thrown an error for the missing packet")
         } catch let PacketCounterError.invalidSequenceNumber(expected, actual) {
             XCTAssertEqual(expected, 11)
@@ -37,10 +37,10 @@ final class PacketCounterTests: XCTestCase {
     }
 
     func testReset() throws {
-        var pc = PacketCounter()
-        try pc.checkPacketNumber(10)
-        pc.reset()
-        try pc.checkPacketNumber(20)
+        var counter = PacketCounter()
+        try counter.checkPacketNumber(10)
+        counter.reset()
+        try counter.checkPacketNumber(20)
     }
 
 }

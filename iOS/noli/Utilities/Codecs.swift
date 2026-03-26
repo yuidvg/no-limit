@@ -8,7 +8,7 @@
 import AVFoundation
 import Opus
 
-// TODO: Can we have some automated tests ?
+// Can we have some automated tests ?
 
 enum CodecError: Error {
     case invalidAudioFormat
@@ -27,18 +27,23 @@ protocol Codec {
 
 extension Codec {
     func pcmBuffer(decodedData: Data) throws -> AVAudioPCMBuffer {
-        guard let audioFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: false) else {
+        guard let audioFormat = AVAudioFormat(
+            commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: false
+        ) else {
             throw CodecError.invalidAudioFormat
         }
 
-        guard let pcmBuffer = AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: UInt32(decodedData.count / MemoryLayout<Int16>.size)) else {
+        guard let pcmBuffer = AVAudioPCMBuffer(
+            pcmFormat: audioFormat, frameCapacity: UInt32(decodedData.count / MemoryLayout<Int16>.size)
+        ) else {
             throw CodecError.audioBufferCreationError
         }
         pcmBuffer.frameLength = pcmBuffer.frameCapacity
 
         let channels = UnsafeBufferPointer(start: pcmBuffer.int16ChannelData, count: Int(pcmBuffer.format.channelCount))
-        UnsafeMutableRawPointer(channels[0]).withMemoryRebound(to: UInt8.self, capacity: decodedData.count) {
-            (bytes: UnsafeMutablePointer<UInt8>) in
+        UnsafeMutableRawPointer(channels[0]).withMemoryRebound(
+            to: UInt8.self, capacity: decodedData.count
+        ) { (bytes: UnsafeMutablePointer<UInt8>) in
             decodedData.copyBytes(to: bytes, count: decodedData.count)
         }
         return pcmBuffer
@@ -53,7 +58,7 @@ struct PcmCodec: Codec {
     let sampleRate: Double
 }
 
-struct µLawCodec: Codec {
+struct MuLawCodec: Codec {
     // From https://web.archive.org/web/20110719132013/http://hazelware.luggle.com/tutorials/mulawcompression.html
     static let muLawToLinearTable: [Int16] = [
          -32124, -31100, -30076, -29052, -28028, -27004, -25980, -24956,

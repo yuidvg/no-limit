@@ -40,7 +40,9 @@ struct RecordingPlayerView: View {
                 Button(action: {
                     audioPlayer.playOrPause()
                 }, label: {
-                    Image(systemName: audioPlayer.playing /*&& !vm.isFinished*/ ? "pause.fill" : "play.fill").font(.title).foregroundColor(.primary)
+                    Image(systemName: audioPlayer.playing ? "pause.fill" : "play.fill")
+                        .font(.title)
+                        .foregroundColor(.primary)
                 })
                 Spacer()
                 Button(action: {

@@ -18,30 +18,30 @@ class Recording: Identifiable {
     var name: String
     var comment = ""
     var timestamp: Date
-    var duration_: Double?
+    var storedDuration: Double?
 
     // Projection summary cache — SSOT is the .facts.jsonl journal.
     // These are populated at stopRecording for list display without replay.
-    var sessionElapsed_: Double?
-    var capturedAudioDuration_: Double?
-    var coverageRatio_: Double?
-    var packetGapCount_: Int?
-    var disconnectCount_: Int?
-    var segmentCount_: Int?
+    var storedSessionElapsed: Double?
+    var storedCapturedAudioDuration: Double?
+    var storedCoverageRatio: Double?
+    var storedPacketGapCount: Int?
+    var storedDisconnectCount: Int?
+    var storedSegmentCount: Int?
 
     var duration: Duration? {
         get {
-            if let seconds = duration_ {
+            if let seconds = storedDuration {
                 return Duration.seconds(seconds)
             } else {
                 return nil
             }
         }
         set {
-            if let d = newValue {
-                duration_ = d.inSeconds
+            if let newDuration = newValue {
+                storedDuration = newDuration.inSeconds
             } else {
-                duration_ = nil
+                storedDuration = nil
             }
         }
     }
@@ -83,11 +83,26 @@ class Recording: Identifiable {
         self.codec = codec
         writtenSampleCount = 0
         sampleRate = codec.sampleRate
-        audioFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: codec.sampleRate, channels: 1, interleaved: false)
+        audioFormat = AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: codec.sampleRate,
+            channels: 1,
+            interleaved: false
+        )
 
-        let recordingFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: codec.sampleRate, channels: 1, interleaved: false)
+        let recordingFormat = AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: codec.sampleRate,
+            channels: 1,
+            interleaved: false
+        )
         guard let recordingFormat else { return false }
-        recordingFile = try? AVAudioFile(forWriting: fileURL, settings: recordingFormat.settings, commonFormat: .pcmFormatInt16, interleaved: false)
+        recordingFile = try? AVAudioFile(
+            forWriting: fileURL,
+            settings: recordingFormat.settings,
+            commonFormat: .pcmFormatInt16,
+            interleaved: false
+        )
         return recordingFile != nil
     }
 
@@ -139,16 +154,16 @@ class Recording: Identifiable {
 
     /// Cache projection summary fields from a snapshot for list display.
     func applyProjectionSummary(_ snapshot: RecordingProjectionSnapshot) {
-        sessionElapsed_ = snapshot.session.sessionElapsed
-        capturedAudioDuration_ = snapshot.export.capturedAudioDuration
-        coverageRatio_ = snapshot.timeline.coverageRatio
-        packetGapCount_ = snapshot.diagnostics.packetGapCount
-        disconnectCount_ = snapshot.diagnostics.disconnectCount
-        segmentCount_ = snapshot.timeline.capturedSegments.count
+        storedSessionElapsed = snapshot.session.sessionElapsed
+        storedCapturedAudioDuration = snapshot.export.capturedAudioDuration
+        storedCoverageRatio = snapshot.timeline.coverageRatio
+        storedPacketGapCount = snapshot.diagnostics.packetGapCount
+        storedDisconnectCount = snapshot.diagnostics.disconnectCount
+        storedSegmentCount = snapshot.timeline.capturedSegments.count
     }
 
     var hasProjectionSummary: Bool {
-        sessionElapsed_ != nil
+        storedSessionElapsed != nil
     }
 }
 
@@ -196,8 +211,8 @@ extension String {
 
 extension Duration {
     var inSeconds: Double {
-        let v = components
-        return Double(v.seconds) + Double(v.attoseconds) * 1e-18
+        let components = components
+        return Double(components.seconds) + Double(components.attoseconds) * 1e-18
     }
 }
 
@@ -211,6 +226,12 @@ struct RecordingDTO: Codable {
 
 extension Recording {
     func toDTO() -> RecordingDTO {
-        return RecordingDTO(id: self.id.uuidString, filename: self.filename, name: self.name, comment: self.comment, timestamp: self.timestamp)
+        return RecordingDTO(
+            id: self.id.uuidString,
+            filename: self.filename,
+            name: self.name,
+            comment: self.comment,
+            timestamp: self.timestamp
+        )
     }
 }

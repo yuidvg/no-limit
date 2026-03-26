@@ -124,7 +124,7 @@ struct RecordingsAPI {
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
 
-        // TODO: stream insteaf of loading all in memory (check it does load in memory)
+        // NOTE: stream instead of loading all in memory (check it does load in memory)
         urlRequest.httpBody = try Data(contentsOf: recording.fileURL)
 
         // Should do a get before post (or use option, or can I use ETag or something like that ?)

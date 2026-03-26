@@ -40,7 +40,7 @@ struct RecordingTranscriptionView: View {
                         .tag($0.identifier)
                 }
             }
-            // TODO: way to select from Locale.availableIdentifiers
+            // NOTE: way to select from Locale.availableIdentifiers
 
             HStack {
                 Spacer()
@@ -75,7 +75,7 @@ struct RecordingTranscriptionView: View {
 
         if let recognizer {
             if !recognizer.supportsOnDeviceRecognition {
-                // TODO: proper interaction with the user
+                // NOTE: proper interaction with the user
                 print("No local recognition")
                 return
             }
@@ -87,10 +87,12 @@ struct RecordingTranscriptionView: View {
             request.requiresOnDeviceRecognition = true
             request.shouldReportPartialResults = false
 
-            task = recognizer.recognitionTask(with: request, resultHandler: { result, error in
+            task = recognizer.recognitionTask(
+                with: request,
+                resultHandler: { result, error in
                 if let error {
                     print(error) // Can I check on cancel and set transcribing = false here
-                    // Error Domain=kLSRErrorDomain Code=301 "Recognition request was canceled" UserInfo={NSLocalizedDescription=Recognition request was canceled}
+                    // kLSRErrorDomain Code=301 "Recognition request was canceled"
                     print("Error \(error.localizedDescription)")
                 } else {
                     if let result {
@@ -101,7 +103,7 @@ struct RecordingTranscriptionView: View {
                             // transcribedText = result.bestTranscription.formattedString
                             if result.isFinal {
                                 // Also just getting the last sentence if only displaying on final
-                                // TODO -> query perplexity
+                                // NOTE: query perplexity
                                 transcribedText = result.bestTranscription.formattedString
                                 print("Final")
                                 print(transcribedText)

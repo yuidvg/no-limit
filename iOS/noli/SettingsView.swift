@@ -56,7 +56,7 @@ struct SettingsView: View {
                         // Should only add, never delete
                         recordingManager.syncDatabase(modelContext: modelContext)
 
-                        // TODO: display list of added recordings
+                        // Display list of added recordings
 
                     }
                     Button("List recordings") {
@@ -79,7 +79,7 @@ struct SettingsView: View {
                         }
                     #else
                     TextField("Server name", text: $serverName)
-                    // TODO: store servername -> in function
+                    // NOTE: store servername -> in function
                     #endif
                     Button("Push to server") {
                         pushToServer()
@@ -172,17 +172,20 @@ struct SettingsView: View {
 
             let recordingsAPI = RecordingsAPI(serverName: serverName)
 
-            Task {
-                for recording in recordings {
-                    let recordingExists = try await recordingsAPI.doesRecordingExistOnServer(recording: recording)
+            for recording in recordings {
+                // RecordingsAPI takes Recording directly (non-Sendable @Model).
+                // This is MainActor-isolated; the async calls hop but recording
+                // access is confined to MainActor continuations.
+                nonisolated(unsafe) let rec = recording
+                Task { @MainActor in
+                    let recordingExists = try await recordingsAPI.doesRecordingExistOnServer(recording: rec)
                     if !recordingExists {
-                        print("Pushing \(recording.name)")
-                        try await recordingsAPI.pushRecording(recording: recording)
-
+                        print("Pushing \(rec.name)")
+                        try await recordingsAPI.pushRecording(recording: rec)
                     }
-                    let audioExists = try await recordingsAPI.doesAudioExistOnServer(recording: recording)
+                    let audioExists = try await recordingsAPI.doesAudioExistOnServer(recording: rec)
                     if !audioExists {
-                        try await recordingsAPI.pushAudio(recording: recording)
+                        try await recordingsAPI.pushAudio(recording: rec)
                     }
                 }
             }

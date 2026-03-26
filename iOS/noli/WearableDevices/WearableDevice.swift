@@ -23,7 +23,11 @@ class WearableDevice: ObservableObject {
     }
 
     class var deviceConfiguration: WearableDeviceConfiguration {
-        return WearableDeviceConfiguration(reference: "Abstract", scanServiceUUID: CBUUID(), notifyCharacteristicsUUIDs: [])
+        return WearableDeviceConfiguration(
+            reference: "Abstract",
+            scanServiceUUID: CBUUID(),
+            notifyCharacteristicsUUIDs: []
+        )
     }
 
 }

@@ -16,9 +16,12 @@ struct StorageSyncSection: View {
     let bleManager: BLEManager
 
     var body: some View {
-        if let info = friend.storageInfo, info.hasUnsyncedData {
-            StorageSyncView(friend: friend, storageInfo: info, syncManager: syncManager, bleManager: bleManager)
-        }
+        StorageSyncView(
+            friend: friend,
+            storageInfo: friend.storageInfo ?? StorageInfo(totalBytes: 0, offset: 0),
+            syncManager: syncManager,
+            bleManager: bleManager
+        )
     }
 }
 
@@ -30,11 +33,20 @@ struct StorageSyncView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack {
+            HStack(spacing: 6) {
                 Image(systemName: "sdcard")
-                Text("\(formatBytes(storageInfo.unsyncedBytes)) unsynced")
-                    .font(.caption)
                     .foregroundStyle(.secondary)
+                Text(formatBytes(storageInfo.totalBytes))
+                    .font(.caption.monospacedDigit())
+                if storageInfo.hasUnsyncedData {
+                    Text("(\(formatBytes(storageInfo.unsyncedBytes)) unsynced)")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("(all synced)")
+                        .font(.caption2)
+                        .foregroundStyle(.green)
+                }
             }
             syncControls
         }
@@ -49,7 +61,19 @@ struct StorageSyncView: View {
         case .completed:
             completedView
         default:
-            startButton
+            if storageInfo.hasUnsyncedData {
+                startButton
+            } else {
+                allSyncedView
+            }
+        }
+    }
+
+    private var allSyncedView: some View {
+        VStack(spacing: 6) {
+            if storageInfo.totalBytes > 0 {
+                deleteButton
+            }
         }
     }
 
@@ -74,7 +98,10 @@ struct StorageSyncView: View {
         VStack(spacing: 4) {
             ProgressView(value: syncManager.progress.fractionComplete)
             HStack {
-                Text("\(formatBytes(syncManager.progress.receivedBytes)) / \(formatBytes(syncManager.progress.totalBytes))")
+                Text([
+                    formatBytes(syncManager.progress.receivedBytes),
+                    formatBytes(syncManager.progress.totalBytes)
+                ].joined(separator: " / "))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -91,12 +118,25 @@ struct StorageSyncView: View {
     }
 
     private var completedView: some View {
-        HStack {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-            Text("Sync complete: \(syncManager.progress.frameCount) frames")
+        VStack(spacing: 6) {
+            HStack {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("Sync complete: \(syncManager.progress.frameCount) frames")
+                    .font(.caption)
+            }
+            deleteButton
+        }
+    }
+
+    private var deleteButton: some View {
+        Button(role: .destructive) {
+            syncManager.deleteStorage(friend: friend, bleManager: bleManager)
+        } label: {
+            Label("Clear SD Card", systemImage: "trash")
                 .font(.caption)
         }
+        .buttonStyle(.bordered)
     }
 }
 

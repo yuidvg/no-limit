@@ -83,15 +83,6 @@
             text = inProject "swiftlint lint --strict --config .swiftlint.yml";
           };
 
-          lintRefreshBaseline = mkTool {
-            name = "lint-refresh-baseline";
-            runtimeInputs = [
-              pkgs.gitMinimal
-              pkgs.swiftlint
-            ];
-            text = inProject "swiftlint lint --strict --config .swiftlint.yml --write-baseline .swiftlint-baseline.json";
-          };
-
           formatCheck = mkTool {
             name = "format-check";
             runtimeInputs = [
@@ -135,7 +126,6 @@
           default = mkApp "${tools.lint}/bin/lint";
           lint = mkApp "${tools.lint}/bin/lint";
           lintAll = mkApp "${tools.lintAll}/bin/lint-all";
-          lintRefreshBaseline = mkApp "${tools.lintRefreshBaseline}/bin/lint-refresh-baseline";
           formatCheck = mkApp "${tools.formatCheck}/bin/format-check";
           format = mkApp "${tools.format}/bin/format";
           xbuild = mkApp "${tools.xbuild}/bin/xbuild";
@@ -161,7 +151,6 @@
               pkgs.xcbeautify
               tools.lint
               tools.lintAll
-              tools.lintRefreshBaseline
               tools.formatCheck
               tools.format
               tools.xbuild

@@ -148,11 +148,11 @@ class Friend: WearableDevice, BatteryInformation {
                 case .pcm8:
                     return PcmCodec(sampleRate: 8000.0)
                 case .µLaw8:
-                    return µLawCodec(sampleRate: 8000.0)
+                    return MuLawCodec(sampleRate: 8000.0)
                 case .pcm16:
                     return PcmCodec(sampleRate: 16000.0)
                 case .µLaw16:
-                    return µLawCodec(sampleRate: 16000.0)
+                    return MuLawCodec(sampleRate: 16000.0)
                 case .opus16:
                     return try OpusCodec(sampleRate: 16000.0)
                 case .opus8:

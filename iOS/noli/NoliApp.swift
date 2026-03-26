@@ -26,7 +26,10 @@ struct NoliApp: App {
         .modelContainer(for: [Configuration.self, Recording.self, UserDevice.self])
         #if os(macOS)
         Settings {
-            SettingsView(bleManager: BLEManager(deviceRegistry: WearableDeviceRegistry.shared), isShowingSettings: .constant(true))
+            SettingsView(
+                bleManager: BLEManager(deviceRegistry: WearableDeviceRegistry.shared),
+                isShowingSettings: .constant(true)
+            )
         }
         .modelContainer(for: [Configuration.self, Recording.self, UserDevice.self])
         #endif

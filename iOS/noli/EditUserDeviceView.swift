@@ -47,5 +47,7 @@ struct EditUserDeviceView: View {
 }
 
 #Preview {
-    EditUserDeviceView(userDevice: .constant(UserDevice(name: "", deviceIdentifier: UUID(), deviceType: .localMicrophone)))
+    EditUserDeviceView(
+        userDevice: .constant(UserDevice(name: "", deviceIdentifier: UUID(), deviceType: .localMicrophone))
+    )
 }

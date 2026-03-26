@@ -27,8 +27,9 @@ struct ContentView: View {
         NavigationStack {
             VStack {
 
-                // TODO: have this in a private view
-                // TODO: have row more stable, format / icon locations should be identical irrelevant of state, going a bit all over the place
+                // NOTE: have this in a private view
+                // NOTE: have row more stable, format / icon locations should be
+                // identical irrelevant of state, going a bit all over the place
 
                 if selectedDevice != nil {
                     HStack {
@@ -70,7 +71,7 @@ struct ContentView: View {
                 } else {
                     Text("No recording device selected")
                     Text("Go to Settings to select one")
-                    // TODO: should have link here to go to add device directly
+                    // NOTE: should have link here to go to add device directly
                 }
                 if selectedDevice != nil, let wearable {
                     RecorderView(wearable: wearable, recordingManager: recordingManager)
@@ -96,7 +97,7 @@ struct ContentView: View {
                     }
                 }
                 ToolbarItemGroup {
-                    Text(String(describing: bleManager.status)) // TODO: remove, only for debug
+                    Text(String(describing: bleManager.status)) // NOTE: remove, only for debug
                 }
                 #endif
             }
@@ -104,9 +105,9 @@ struct ContentView: View {
         .padding(10)
         .sheet(isPresented: $isShowingSettings, onDismiss: {
             checkSelectedDeviceFromConfiguration()
-        }) {
+        }, content: {
             SettingsView(bleManager: bleManager, isShowingSettings: $isShowingSettings)
-        }
+        })
         .sheet(isPresented: $isSelectingDevice) {
             List {
                 ForEach(devices) { device in
@@ -139,20 +140,19 @@ struct ContentView: View {
                     wearable = device
                     recordingManager.wearable = device
                     recordingManager.handleReconnect(device: device)
-                    // Auto-start SD card sync on connect
                     (device as? Friend).map { friend in
                         storageSyncManager.handleReconnect(friend: friend, bleManager: bleManager)
                     }
                 }
-            case .disconnected:
-                // Do NOT stop recording or nil wearable — session survives transport drops
-                recordingManager.handleDisconnect()
-                storageSyncManager.handleDisconnect()
-            case .on:
+            case .active:
                 checkSelectedDeviceFromConfiguration()
             default:
                 break
             }
+        }
+        .onReceive(bleManager.disconnected) {
+            recordingManager.handleDisconnect()
+            storageSyncManager.handleDisconnect()
         }
         .onAppear {
             recordingManager.bleManager = bleManager

@@ -50,14 +50,14 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     }
 
     func listRecordings(modelContext: ModelContext) {
-        let fm = FileManager.default
+        let fileManager = FileManager.default
         do {
             print("From DB")
             let descriptor = FetchDescriptor<Recording>()
             let recordings = try modelContext.fetch(descriptor)
             recordings.forEach { print("Recording \($0.id): \($0.filename)") }
             print("From FS")
-            let files = try fm.contentsOfDirectory(atPath: Self.getDocumentsDirectory().path())
+            let files = try fileManager.contentsOfDirectory(atPath: Self.getDocumentsDirectory().path())
             files.forEach { print(Self.getDocumentsDirectory().appendingPathComponent($0)) }
         } catch {
             print(error.localizedDescription)
@@ -65,9 +65,9 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     }
 
     func syncDatabase(modelContext: ModelContext) {
-        let fm = FileManager.default
+        let fileManager = FileManager.default
         do {
-            let files = try fm.contentsOfDirectory(atPath: Self.getDocumentsDirectory().path())
+            let files = try fileManager.contentsOfDirectory(atPath: Self.getDocumentsDirectory().path())
             let knownFilenames = Set(try modelContext.fetch(FetchDescriptor<Recording>()).map(\.filename))
             files.forEach { filename in
                 guard !knownFilenames.contains(filename) else { return }

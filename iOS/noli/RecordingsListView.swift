@@ -54,7 +54,7 @@ private struct RecordingListSubtitle: View {
 
     @ViewBuilder
     private var coverageLabel: some View {
-        let ratio = recording.coverageRatio_ ?? -1
+        let ratio = recording.storedCoverageRatio ?? -1
         ratio >= 0
             ? Text("\(Int(ratio * 100))%")
                 .foregroundStyle(ratio > 0.9 ? .green : ratio > 0.5 ? .orange : .red)
@@ -63,7 +63,7 @@ private struct RecordingListSubtitle: View {
 
     @ViewBuilder
     private var gapLabel: some View {
-        let count = recording.packetGapCount_ ?? 0
+        let count = recording.storedPacketGapCount ?? 0
         count > 0
             ? Text("\(count) gaps").foregroundStyle(.secondary)
             : nil

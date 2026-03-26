@@ -20,4 +20,4 @@ else
 fi
 
 cd "${project_root}"
-exec swiftlint lint --strict --config .swiftlint.yml --baseline .swiftlint-baseline.json
+exec swiftlint lint --strict --config .swiftlint.yml

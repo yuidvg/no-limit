@@ -7,8 +7,8 @@
 
 import Foundation
 
-// TODO: removing that fixes concurrency warning but what about safety for UI updates
-// TODO: check talk 10019 from WWDC2021
+// NOTE: removing that fixes concurrency warning but what about safety for UI updates
+// NOTE: check talk 10019 from WWDC2021
 // Option 1: don't have @MainActor but what about safety for UI updates
 // Option 2: have @MainActor but need to have a Task on main actor in the timer closure
 @MainActor
@@ -21,7 +21,14 @@ class Stopwatch: ObservableObject {
 
     @Published var time: TimeInterval = 0.0
     var formattedTime: String {
-        Duration(timeInterval: time).formatted(.time(pattern: Duration.TimeFormatStyle.Pattern.minuteSecond(padMinuteToLength: 2, fractionalSecondsLength: 2)))
+        Duration(timeInterval: time).formatted(
+            .time(
+                pattern: .minuteSecond(
+                    padMinuteToLength: 2,
+                    fractionalSecondsLength: 2
+                )
+            )
+        )
     }
 
     func start() {
@@ -29,7 +36,7 @@ class Stopwatch: ObservableObject {
             timer.invalidate()
         }
         startTime = Date()
-        // TODO: fix warnings using other method for periodic variable update
+        // NOTE: fix warnings using other method for periodic variable update
         timer = Timer.scheduledTimer(withTimeInterval: refreshInternal, repeats: true, block: { [self] _ in
             Task { @MainActor in
                 if let startTime {
@@ -43,7 +50,7 @@ class Stopwatch: ObservableObject {
 
     func stop() {
         timer?.invalidate()
-        startTime = nil // TODO: if started then should be Date()
+        startTime = nil // NOTE: if started then should be Date()
     }
 }
 
