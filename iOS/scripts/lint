@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_root="$PWD"
+
+if [ -f "${project_root}/.swiftlint.yml" ]; then
+  :
+elif [ -f "${project_root}/iOS/.swiftlint.yml" ]; then
+  project_root="${project_root}/iOS"
+else
+  git_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "${git_root}" ] && [ -f "${git_root}/iOS/.swiftlint.yml" ]; then
+    project_root="${git_root}/iOS"
+  elif [ -n "${git_root}" ] && [ -f "${git_root}/.swiftlint.yml" ]; then
+    project_root="${git_root}"
+  else
+    echo "error: unable to locate the noli iOS project root." >&2
+    exit 1
+  fi
+fi
+
+cd "${project_root}"
+exec swiftlint lint --strict --config .swiftlint.yml

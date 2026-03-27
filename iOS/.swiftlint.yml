@@ -1,0 +1,9 @@
+included:
+  - noli
+  - NoliTests
+
+excluded:
+  - reference
+  - noli.xcodeproj
+
+reporter: xcode
