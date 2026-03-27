@@ -127,12 +127,17 @@ extension StorageSyncManager {
             case .transferComplete:
                 let elapsed = Date().timeIntervalSince(syncStartedAt)
                 let rate = elapsed > 0 ? Double(acc.receivedBytes) / elapsed / 1024.0 : 0
+                let audioDur = cumulativeAudioDuration
+                let calibBps = audioDur > 0 ? Double(totalBytes - startOffset) / audioDur : 0
                 log.info(
                     """
                     [SDSync] Done: \(acc.frameCount) frames, \(acc.receivedBytes) bytes \
                     in \(String(format: "%.1f", elapsed))s \
                     (\(String(format: "%.1f", rate)) KB/s)
                     """
+                )
+                log.info(
+                    "[SDSync] Audio=\(String(format: "%.1f", audioDur))s calibBps=\(String(format: "%.0f", calibBps))"
                 )
                 characteristicUUID.map { uuid in
                     bleManager?.writeValue(
@@ -184,15 +189,27 @@ extension StorageSyncManager {
 
     func appendChunkCapturedFact(_ metrics: RecordingChunkMetrics, at endTime: Date) {
         activeObservation.map { observation in
+            let captureStart = estimatedCaptureStart
+                .map { $0.addingTimeInterval(cumulativeAudioDuration) }
+                ?? Date(timeInterval: -metrics.duration, since: endTime)
+            let captureEnd = captureStart.addingTimeInterval(metrics.duration)
+            cumulativeAudioDuration += metrics.duration
+
+            let basis: RecordingCaptureClockEstimationBasis = disconnectedAt != nil
+                ? .disconnectTimestamp
+                : estimatedCaptureStart != nil
+                    ? .storageBytesEstimate
+                    : .storageTransferCompletion
+
             observation.append(
                 .chunkCaptured(
                     sessionID: observation.sessionID,
                     source: .sdSync,
                     captureRange: RecordingTimeRange(
-                        startedAt: Date(timeInterval: -metrics.duration, since: endTime),
-                        endedAt: endTime
+                        startedAt: captureStart,
+                        endedAt: captureEnd
                     ),
-                    captureClock: .estimated(endTime, basis: .storageTransferCompletion),
+                    captureClock: .estimated(captureStart, basis: basis),
                     byteCount: metrics.byteCount,
                     sampleCount: metrics.sampleCount
                 )
@@ -274,5 +291,7 @@ extension StorageSyncManager {
         activeObservation = nil
         usesStandaloneObservation = false
         writtenSampleCount = 0
+        cumulativeAudioDuration = 0
+        // disconnectedAt is intentionally preserved — used by next sync
     }
 }

@@ -34,6 +34,8 @@ enum RecordingAudioSource: String, Codable, Sendable {
 enum RecordingCaptureClockEstimationBasis: String, Codable, Sendable {
     case liveReceiveTime
     case storageTransferCompletion
+    case disconnectTimestamp
+    case storageBytesEstimate
 }
 
 enum RecordingCaptureClock: Equatable, Sendable {

@@ -18,7 +18,7 @@ struct StorageSyncSection: View {
     var body: some View {
         StorageSyncView(
             friend: friend,
-            storageInfo: friend.storageInfo ?? StorageInfo(totalBytes: 0, offset: 0),
+            storageInfo: friend.storageInfo ?? StorageInfo(totalBytes: 0, offset: 0, timerStart: nil),
             syncManager: syncManager,
             bleManager: bleManager
         )

@@ -16,6 +16,7 @@ import os
 struct StorageInfo: Equatable, Sendable {
     let totalBytes: UInt32
     let offset: UInt32
+    let timerStart: UInt32?
 
     var unsyncedBytes: UInt32 { totalBytes > offset ? totalBytes - offset : 0 }
     var hasUnsyncedData: Bool { totalBytes > offset }
@@ -102,10 +103,15 @@ class Friend: WearableDevice, BatteryInformation {
             return
         }
         let total: UInt32 = data.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self) }
-        let offset: UInt32 = data.withUnsafeBytes { $0.load(fromByteOffset: 4, as: UInt32.self) }
-        let info = StorageInfo(totalBytes: total, offset: offset)
+        let syncedOffset: UInt32 = data.withUnsafeBytes { $0.load(fromByteOffset: 4, as: UInt32.self) }
+        let timerStart: UInt32? = data.count >= 12
+            ? data.withUnsafeBytes { $0.load(fromByteOffset: 8, as: UInt32.self) }
+            : nil
+        let info = StorageInfo(totalBytes: total, offset: syncedOffset, timerStart: timerStart)
         storageInfo = info
-        log.info("[StorageInfo] totalBytes=\(total) offset=\(offset) unsynced=\(info.unsyncedBytes)")
+        let timerDesc = timerStart.map { String($0) } ?? "nil"
+        let unsync = info.unsyncedBytes
+        log.info("[StorageInfo] \(total)/\(syncedOffset) unsync=\(unsync) timer=\(timerDesc) len=\(data.count)")
     }
 
     override class var deviceConfiguration: WearableDeviceConfiguration {

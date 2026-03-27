@@ -29,6 +29,24 @@ final class StorageSyncManager: ObservableObject {
     var totalBytes: UInt32 = 0
     var startOffset: UInt32 = 0
     var syncStartedAt = Date()
+    var disconnectedAt: Date?
+    var cumulativeAudioDuration: TimeInterval = 0
+
+    /// Estimated capture start for the current SD sync.
+    /// Uses disconnect timestamp when available (precise),
+    /// falls back to byte-based estimation.
+    var estimatedCaptureStart: Date? {
+        guard totalBytes > startOffset else { return nil }
+        let unsyncedBytes = totalBytes - startOffset
+        return disconnectedAt
+            ?? syncStartedAt.addingTimeInterval(
+                -Double(unsyncedBytes) / Self.estimatedBytesPerSecond
+            )
+    }
+
+    // Calibrated from observed sync data:
+    // 1,557,600 bytes ≈ 195 sec → ~7,988 bytes/sec
+    static let estimatedBytesPerSecond: Double = 7988.0
 
     func handleReconnect(friend: Friend, bleManager: BLEManager) {
         storageObserver?.cancel()
@@ -88,6 +106,7 @@ final class StorageSyncManager: ObservableObject {
         self.startOffset = offset
         self.syncStartedAt = Date()
         self.writtenSampleCount = 0
+        self.cumulativeAudioDuration = 0
 
         guard
             let newCodec = makeCodec(codecType),
@@ -106,9 +125,12 @@ final class StorageSyncManager: ObservableObject {
         )
 
         let unsyncedBytes = totalBytes > offset ? totalBytes - offset : 0
+        let captureDesc = estimatedCaptureStart.map { "\($0)" } ?? "unknown"
+        let basis = disconnectedAt != nil ? "disconnect" : "bytes"
         log.info(
-            "[SDSync] Started: totalBytes=\(totalBytes) offset=\(offset) unsynced=\(unsyncedBytes)"
+            "[SDSync] Started: total=\(totalBytes) off=\(offset) unsync=\(unsyncedBytes)"
         )
+        log.info("[SDSync] estCapture=\(captureDesc) basis=\(basis)")
         log.info("[SDSync] Output file: \(output.url.path)")
     }
 
@@ -128,12 +150,14 @@ final class StorageSyncManager: ObservableObject {
     func handleDisconnect() {
         storageObserver?.cancel()
         storageObserver = nil
+        disconnectedAt = Date()
         guard state == .syncing else { return }
         appendStandaloneInterruptionFact(reason: .sdSyncDisconnected)
         appendStandaloneSessionEndedFact()
         flushAndTearDown()
         state = .idle
-        log.info("[SDSync] Disconnected")
+        let disconnectTime = disconnectedAt ?? Date()
+        log.info("[SDSync] Disconnected at \(disconnectTime)")
     }
 
     func deleteStorage(friend: Friend, bleManager: BLEManager) {
