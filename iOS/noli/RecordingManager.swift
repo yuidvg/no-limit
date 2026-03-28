@@ -100,11 +100,47 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
 
     // MARK: - Session & Pipeline Lifecycle
     //
-    // Observation (fact journal) is a function of CONNECTION — created immediately.
-    // Pipeline (audio stream) is a function of CODEC — created when codec arrives.
-    // SD sync can share the observation regardless of pipeline state.
+    // ONE persistent session — survives across BLE connections.
+    // Disconnects are interruptions, not session boundaries.
+    // Each connection period creates a new WAV segment; all share the session journal.
 
-    /// BLE connected — create observation immediately, start pipeline when codec ready
+    /// Session journal — single append-only file for the entire session.
+    private static let sessionJournalURL: URL = {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("active-session.facts.jsonl")
+    }()
+
+    private static let sessionIDKey = "com.pluralreality.omi.activeSessionID"
+
+    /// Persistent session ID — survives app launches.
+    private var persistentSessionID: UUID {
+        UserDefaults.standard.string(forKey: Self.sessionIDKey)
+            .flatMap(UUID.init(uuidString:))
+            ?? {
+                let newID = UUID()
+                UserDefaults.standard.set(newID.uuidString, forKey: Self.sessionIDKey)
+                return newID
+            }()
+    }
+
+    /// Ensure session observation exists — call on app launch.
+    /// Loads from persistent journal if available.
+    func ensureSession() {
+        guard observation == nil else { return }
+        let sid = persistentSessionID
+        let obs = RecordingObservationSession(sessionID: sid, journalURL: Self.sessionJournalURL)
+        observation = obs
+        observationObserver = obs.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+
+        let isNew = obs.latestSnapshot.session.sessionStartedAt == nil
+        isNew
+            ? obs.append(.sessionStarted(sessionID: sid, eventTime: .now()))
+            : ()
+        log.info("[Rec] session \(sid) \(isNew ? "created" : "resumed from journal")")
+    }
+
+    /// BLE connected — end interruption, start new WAV segment, start pipeline
     func handleReconnect(device: WearableDevice) {
         wearable = device
         codecObserver?.cancel()
@@ -112,28 +148,20 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
 
         // Rapid reconnect — pipeline still alive
         guard pipeline == nil else {
-            if let sid = activeSessionID,
-               observation?.latestSnapshot.session.activeInterruption != nil {
-                observation?.append(.interruptionEnded(sessionID: sid, eventTime: .now()))
-            }
+            endInterruptionIfNeeded()
             pipeline?.resume()
             friend.enableAudioNotify()
             return
         }
 
-        // Observation exists from the moment of connection.
-        let recording = createRecording()
-        let obs = RecordingObservationSession(
-            journalURL: recording.fileURL.recordingFactsJournalURL()
-        )
-        observation = obs
-        currentRecording = recording
-        observationObserver = obs.objectWillChange
-            .sink { [weak self] _ in self?.objectWillChange.send() }
-        obs.append(.sessionStarted(sessionID: obs.sessionID, eventTime: .now()))
-        log.info("[Rec] session \(obs.sessionID) started")
+        ensureSession()
+        endInterruptionIfNeeded()
 
-        // Pipeline waits for codec — .receive(on:) defers past @Published willSet.
+        // New WAV segment for this connection period
+        currentRecording = createRecording()
+        log.info("[Rec] new segment: \(self.currentRecording?.filename ?? "")")
+
+        // Pipeline waits for codec
         codecObserver = friend.$codec
             .compactMap { $0 }
             .first()
@@ -141,15 +169,31 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
             .sink { [weak self] _ in self?.startPipeline() }
     }
 
-    /// BLE disconnected — finalize session and persist
+    /// BLE disconnected — close WAV segment, record interruption, session continues
     func handleDisconnect(modelContext: ModelContext) {
         codecObserver?.cancel()
         codecObserver = nil
         guard observation != nil else { return }
-        finalizeSession(modelContext: modelContext)
+
+        closeSegment(modelContext: modelContext)
+
+        // Record interruption — session stays alive
+        activeSessionID.map { sid in
+            observation?.append(
+                .interruptionStarted(sessionID: sid, eventTime: .now(), reason: .bleDisconnected)
+            )
+        }
+        log.info("[Rec] BLE disconnected, session continues")
     }
 
     // MARK: - Private
+
+    private func endInterruptionIfNeeded() {
+        guard let sid = activeSessionID,
+              observation?.latestSnapshot.session.activeInterruption != nil
+        else { return }
+        observation?.append(.interruptionEnded(sessionID: sid, eventTime: .now()))
+    }
 
     private func startPipeline() {
         guard pipeline == nil,
@@ -176,14 +220,14 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
         log.info("[Rec] pipeline activated")
     }
 
-    private func finalizeSession(modelContext: ModelContext) {
-        let sid = observation?.sessionID
-        sid.map { observation?.append(.sessionEnded(sessionID: $0, eventTime: .now())) }
+    /// Close the current WAV segment and save to SwiftData.
+    /// Does NOT end the session or clear the observation.
+    private func closeSegment(modelContext: ModelContext) {
         let exportSummary = pipeline.flatMap { $0.end() }
         pipeline = nil
         pipelineObserver = nil
-        observationObserver = nil
-        if let sid, let exportSummary {
+
+        if let sid = activeSessionID, let exportSummary {
             observation?.append(
                 .exportFinalized(
                     sessionID: sid,
@@ -193,10 +237,12 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
                 )
             )
         }
-        observation.map { obs in currentRecording?.applyProjectionSummary(obs.latestSnapshot) }
+
+        observation.map { obs in
+            currentRecording?.applyProjectionSummary(obs.latestSnapshot)
+        }
         currentRecording.map { add(modelContext: modelContext, recording: $0) }
         currentRecording = nil
-        observation = nil
     }
 
     private func makeChunkHandler(
