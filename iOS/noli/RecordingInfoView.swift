@@ -124,30 +124,10 @@ private struct RecordingTimelineView: View {
     var body: some View {
         Group {
             if let timelineRange {
-                VStack(alignment: .leading, spacing: 6) {
-                    GeometryReader { geometry in
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(Color.secondary.opacity(0.2))
-                            ForEach(
-                                Array(snapshot.timeline.capturedSegments.enumerated()),
-                                id: \.offset
-                            ) { (_, segment) in
-                                Capsule()
-                                    .fill(color(for: segment.sources))
-                                    .frame(
-                                        width: max(
-                                            6,
-                                            geometry.size.width * widthFraction(segment: segment, range: timelineRange)
-                                        )
-                                    )
-                                    .offset(
-                                        x: geometry.size.width * offsetFraction(segment: segment, range: timelineRange)
-                                    )
-                            }
-                        }
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(snapshot.timeline.tracks, id: \.source) { track in
+                        trackBar(track: track, range: timelineRange)
                     }
-                    .frame(height: 10)
                     HStack {
                         Text("\(timelineRange.startedAt, format: .dateTime.hour().minute().second())")
                         Spacer()
@@ -157,6 +137,38 @@ private struct RecordingTimelineView: View {
                     .foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    private func trackBar(track: CaptureTrack, range: RecordingTimeRange) -> some View {
+        HStack(spacing: 4) {
+            Text(trackLabel(track.source))
+                .font(.system(size: 8, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 24, alignment: .trailing)
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.secondary.opacity(0.15))
+                    ForEach(
+                        Array(track.segments.enumerated()),
+                        id: \.offset
+                    ) { (_, segment) in
+                        Capsule()
+                            .fill(trackColor(track.source))
+                            .frame(
+                                width: max(
+                                    4,
+                                    geometry.size.width * widthFraction(segment: segment, range: range)
+                                )
+                            )
+                            .offset(
+                                x: geometry.size.width * offsetFraction(segment: segment, range: range)
+                            )
+                    }
+                }
+            }
+            .frame(height: 6)
         }
     }
 
@@ -183,12 +195,12 @@ private struct RecordingTimelineView: View {
         return min(1, max(0, width) / total)
     }
 
-    private func color(for sources: [RecordingAudioSource]) -> Color {
-        let hasLiveBLE = sources.contains(.liveBLE)
-        let hasSDSync = sources.contains(.sdSync)
-        return hasLiveBLE && !hasSDSync ? .blue
-            : hasSDSync && !hasLiveBLE ? .orange
-            : .teal
+    private func trackLabel(_ source: RecordingAudioSource) -> String {
+        source == .liveBLE ? "BLE" : "SD"
+    }
+
+    private func trackColor(_ source: RecordingAudioSource) -> Color {
+        source == .liveBLE ? .blue : .orange
     }
 }
 
