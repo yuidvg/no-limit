@@ -11,15 +11,29 @@
 //
 
 import AVFoundation
+import Combine
 import os
 
+/// Audio session interruption as a pure value — no side effects.
+enum AudioInterruptionEvent: Sendable {
+    case began
+    case ended(shouldResume: Bool)
+}
+
 @MainActor
-final class AudioSessionManager {
+final class AudioSessionManager: ObservableObject {
     static let shared = AudioSessionManager()
 
     private let log = Logger(subsystem: "com.pluralreality.omi", category: "AudioSession")
     private var audioEngine: AVAudioEngine?
     private var silentPlayer: AVAudioPlayerNode?
+    private var interruptionObserver: AnyCancellable?
+
+    /// Capability signal — true when audio session is active and uninterrupted.
+    @Published private(set) var isActive = false
+
+    /// Interruption events as a stream for downstream consumers.
+    let interruptions = PassthroughSubject<AudioInterruptionEvent, Never>()
 
     private init() {}
 
@@ -30,24 +44,74 @@ final class AudioSessionManager {
         do {
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
+            isActive = true
             log.info("AVAudioSession activated with .playback category")
         } catch {
             log.error("Failed to configure AVAudioSession: \(error.localizedDescription)")
             return
         }
         startSilentPlayback()
+        observeInterruptions()
     }
 
     func deactivate() {
+        interruptionObserver?.cancel()
+        interruptionObserver = nil
         audioEngine?.stop()
         audioEngine = nil
         silentPlayer = nil
+        isActive = false
 
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             log.info("AVAudioSession deactivated")
         } catch {
             log.error("Failed to deactivate AVAudioSession: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Interruption observation
+
+    private func observeInterruptions() {
+        interruptionObserver = NotificationCenter.default
+            .publisher(for: AVAudioSession.interruptionNotification)
+            .compactMap { [weak self] notification -> AudioInterruptionEvent? in
+                self?.parseInterruption(notification)
+            }
+            .sink { [weak self] event in
+                guard let self else { return }
+                switch event {
+                case .began:
+                    self.isActive = false
+                    self.log.info("[AudioSession] Interruption began")
+                case .ended(let shouldResume):
+                    self.isActive = true
+                    self.log.info("[AudioSession] Interruption ended, shouldResume=\(shouldResume)")
+                    shouldResume ? self.resumeSilentPlayback() : ()
+                }
+                self.interruptions.send(event)
+            }
+    }
+
+    private nonisolated func parseInterruption(
+        _ notification: Notification
+    ) -> AudioInterruptionEvent? {
+        guard let typeValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeValue)
+        else { return nil }
+
+        switch type {
+        case .began:
+            return .began
+        case .ended:
+            let optionsValue = notification.userInfo?[
+                AVAudioSessionInterruptionOptionKey
+            ] as? UInt ?? 0
+            let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
+                .contains(.shouldResume)
+            return .ended(shouldResume: shouldResume)
+        @unknown default:
+            return nil
         }
     }
 
@@ -83,5 +147,20 @@ final class AudioSessionManager {
 
         audioEngine = engine
         silentPlayer = player
+    }
+
+    private func resumeSilentPlayback() {
+        guard let engine = audioEngine else {
+            startSilentPlayback()
+            return
+        }
+        guard !engine.isRunning else { return }
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            try engine.start()
+            log.info("Silent audio playback resumed after interruption")
+        } catch {
+            log.error("Failed to resume audio engine: \(error.localizedDescription)")
+        }
     }
 }
