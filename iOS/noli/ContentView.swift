@@ -5,11 +5,15 @@
 //  Created by Eric Bariaux on 27/04/2024.
 //
 
+import os
 import SwiftData
 import SwiftUI
 
+private let log = Logger(subsystem: "com.pluralreality.omi", category: "App")
+
 struct ContentView: View {
     @Environment(\.modelContext) var modelContext
+    @Environment(\.scenePhase) var scenePhase
 
     @StateObject var recordingManager = RecordingManager()
     @StateObject var storageSyncManager = StorageSyncManager()
@@ -152,6 +156,9 @@ struct ContentView: View {
         .onReceive(bleManager.disconnected) {
             recordingManager.handleDisconnect(modelContext: modelContext)
             storageSyncManager.handleDisconnect()
+        }
+        .onChange(of: scenePhase) {
+            log.info("[App] scenePhase → \(String(describing: scenePhase))")
         }
         .onAppear {
             recordingManager.bleManager = bleManager
