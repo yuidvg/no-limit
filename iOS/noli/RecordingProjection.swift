@@ -18,11 +18,15 @@ struct RecordingInterruptionRange: Equatable, Sendable {
 struct CapturedSegment: Equatable, Sendable {
     let startedAt: Date
     let endedAt: Date
-    let sources: [RecordingAudioSource]
 
     var duration: TimeInterval {
         max(0, endedAt.timeIntervalSince(startedAt))
     }
+}
+
+struct CaptureTrack: Equatable, Sendable {
+    let source: RecordingAudioSource
+    let segments: [CapturedSegment]
 }
 
 struct RecordingSessionProjection: Equatable, Sendable {
@@ -34,9 +38,13 @@ struct RecordingSessionProjection: Equatable, Sendable {
 }
 
 struct CaptureTimelineProjection: Equatable, Sendable {
-    let capturedSegments: [CapturedSegment]
+    let tracks: [CaptureTrack]
     let coverageRatio: Double
     let latestCaptureAt: Date?
+
+    var totalSegmentCount: Int {
+        tracks.reduce(0) { $0 + $1.segments.count }
+    }
 }
 
 struct DiagnosticsProjection: Equatable, Sendable {
@@ -65,7 +73,7 @@ struct RecordingProjectionState: Equatable, Sendable {
     let sessionEndedAt: RecordingEventTime?
     let interruptionRanges: [RecordingInterruptionRange]
     let activeInterruption: RecordingInterruptionRange?
-    let capturedSegments: [CapturedSegment]
+    let segmentsBySource: [RecordingAudioSource: [CapturedSegment]]
     let latestCaptureAt: Date?
     let capturedAudioDuration: TimeInterval
     let packetGapCount: Int
@@ -79,7 +87,7 @@ struct RecordingProjectionState: Equatable, Sendable {
         sessionEndedAt: nil,
         interruptionRanges: [],
         activeInterruption: nil,
-        capturedSegments: [],
+        segmentsBySource: [:],
         latestCaptureAt: nil,
         capturedAudioDuration: 0,
         packetGapCount: 0,
@@ -112,7 +120,9 @@ struct RecordingProjectionState: Equatable, Sendable {
                 activeInterruption: activeInterruption
             ),
             timeline: CaptureTimelineProjection(
-                capturedSegments: capturedSegments,
+                tracks: segmentsBySource
+                    .map { CaptureTrack(source: $0.key, segments: $0.value) }
+                    .sorted { $0.source.rawValue < $1.source.rawValue },
                 coverageRatio: coverageRatio,
                 latestCaptureAt: latestCaptureAt
             ),
@@ -140,7 +150,7 @@ private func updateProjectionState(
     sessionEndedAt: RecordingEventTime? = nil,
     interruptionRanges: [RecordingInterruptionRange]? = nil,
     activeInterruption: RecordingInterruptionRange? = nil,
-    capturedSegments: [CapturedSegment]? = nil,
+    segmentsBySource: [RecordingAudioSource: [CapturedSegment]]? = nil,
     latestCaptureAt: Date? = nil,
     capturedAudioDuration: TimeInterval? = nil,
     packetGapCount: Int? = nil,
@@ -154,7 +164,7 @@ private func updateProjectionState(
         sessionEndedAt: sessionEndedAt ?? state.sessionEndedAt,
         interruptionRanges: interruptionRanges ?? state.interruptionRanges,
         activeInterruption: activeInterruption,
-        capturedSegments: capturedSegments ?? state.capturedSegments,
+        segmentsBySource: segmentsBySource ?? state.segmentsBySource,
         latestCaptureAt: latestCaptureAt ?? state.latestCaptureAt,
         capturedAudioDuration: capturedAudioDuration ?? state.capturedAudioDuration,
         packetGapCount: packetGapCount ?? state.packetGapCount,
@@ -207,13 +217,11 @@ private func reduceCapturedChunk(
     captureRange: RecordingTimeRange,
     source: RecordingAudioSource
 ) -> RecordingProjectionState {
-    updateProjectionState(
+    let existing = state.segmentsBySource[source] ?? []
+    return updateProjectionState(
         state,
-        capturedSegments: mergeCapturedSegments(
-            state.capturedSegments,
-            captureRange: captureRange,
-            source: source
-        ),
+        segmentsBySource: state.segmentsBySource
+            .merging([source: mergeSegmentsInTrack(existing, captureRange: captureRange)]) { _, new in new },
         latestCaptureAt: captureRange.endedAt,
         capturedAudioDuration: state.capturedAudioDuration + captureRange.duration
     )
@@ -238,36 +246,29 @@ private func reduceInterruptionEnded(
     )
 }
 
-private func mergeCapturedSegments(
+/// Merge within a single source track — adjacent segments with ≤1s gap collapse.
+/// Pure: ([Segment], TimeRange) → [Segment]
+private func mergeSegmentsInTrack(
     _ segments: [CapturedSegment],
-    captureRange: RecordingTimeRange,
-    source: RecordingAudioSource
+    captureRange: RecordingTimeRange
 ) -> [CapturedSegment] {
     guard let lastSegment = segments.last else {
-        return [CapturedSegment(startedAt: captureRange.startedAt, endedAt: captureRange.endedAt, sources: [source])]
+        return [CapturedSegment(startedAt: captureRange.startedAt, endedAt: captureRange.endedAt)]
     }
 
     let gap = captureRange.startedAt.timeIntervalSince(lastSegment.endedAt)
     guard gap <= capturedSegmentMergeGapThreshold else {
         return segments + [
-            CapturedSegment(startedAt: captureRange.startedAt, endedAt: captureRange.endedAt, sources: [source])
+            CapturedSegment(startedAt: captureRange.startedAt, endedAt: captureRange.endedAt)
         ]
     }
 
-    let mergedSegment = CapturedSegment(
-        startedAt: min(lastSegment.startedAt, captureRange.startedAt),
-        endedAt: max(lastSegment.endedAt, captureRange.endedAt),
-        sources: appendUniqueSource(lastSegment.sources, source: source)
-    )
-
-    return Array(segments.dropLast()) + [mergedSegment]
-}
-
-private func appendUniqueSource(
-    _ sources: [RecordingAudioSource],
-    source: RecordingAudioSource
-) -> [RecordingAudioSource] {
-    sources.contains(source) ? sources : sources + [source]
+    return Array(segments.dropLast()) + [
+        CapturedSegment(
+            startedAt: min(lastSegment.startedAt, captureRange.startedAt),
+            endedAt: max(lastSegment.endedAt, captureRange.endedAt)
+        )
+    ]
 }
 
 func replayRecordingProjection(

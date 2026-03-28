@@ -159,7 +159,7 @@ class Recording: Identifiable {
         storedCoverageRatio = snapshot.timeline.coverageRatio
         storedPacketGapCount = snapshot.diagnostics.packetGapCount
         storedDisconnectCount = snapshot.diagnostics.disconnectCount
-        storedSegmentCount = snapshot.timeline.capturedSegments.count
+        storedSegmentCount = snapshot.timeline.totalSegmentCount
     }
 
     var hasProjectionSummary: Bool {

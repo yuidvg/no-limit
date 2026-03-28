@@ -73,8 +73,8 @@ struct ContentView: View {
                     Text("Go to Settings to select one")
                     // NOTE: should have link here to go to add device directly
                 }
-                if selectedDevice != nil, let wearable {
-                    RecorderView(wearable: wearable, recordingManager: recordingManager)
+                if selectedDevice != nil, wearable != nil {
+                    CaptureStatusView(recordingManager: recordingManager)
                 }
                 // SD Card Sync UI
                 if let friend = wearable as? Friend {
@@ -138,7 +138,6 @@ struct ContentView: View {
             case .linked:
                 bleManager.connectedDevice.map { device in
                     wearable = device
-                    recordingManager.wearable = device
                     recordingManager.handleReconnect(device: device)
                     (device as? Friend).map { friend in
                         storageSyncManager.handleReconnect(friend: friend, bleManager: bleManager)
@@ -151,7 +150,7 @@ struct ContentView: View {
             }
         }
         .onReceive(bleManager.disconnected) {
-            recordingManager.handleDisconnect()
+            recordingManager.handleDisconnect(modelContext: modelContext)
             storageSyncManager.handleDisconnect()
         }
         .onAppear {

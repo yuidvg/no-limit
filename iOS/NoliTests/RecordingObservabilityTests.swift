@@ -64,10 +64,16 @@ final class RecordingObservabilityTests: XCTestCase {
 
         let snapshot = replayRecordingProjection(facts)
 
-        XCTAssertEqual(snapshot.timeline.capturedSegments.count, 1)
-        XCTAssertEqual(snapshot.timeline.capturedSegments[0].startedAt, base)
-        XCTAssertEqual(snapshot.timeline.capturedSegments[0].endedAt, base.addingTimeInterval(4))
-        XCTAssertEqual(snapshot.timeline.capturedSegments[0].sources, [.liveBLE, .sdSync])
+        // Per-source tracks: liveBLE and sdSync are independent
+        XCTAssertEqual(snapshot.timeline.tracks.count, 2)
+        let bleTrack = snapshot.timeline.tracks.first { $0.source == .liveBLE }
+        let sdTrack = snapshot.timeline.tracks.first { $0.source == .sdSync }
+        XCTAssertEqual(bleTrack?.segments.count, 1)
+        XCTAssertEqual(bleTrack?.segments[0].startedAt, base)
+        XCTAssertEqual(bleTrack?.segments[0].endedAt, base.addingTimeInterval(2))
+        XCTAssertEqual(sdTrack?.segments.count, 1)
+        XCTAssertEqual(sdTrack?.segments[0].startedAt, base.addingTimeInterval(2.5))
+        XCTAssertEqual(sdTrack?.segments[0].endedAt, base.addingTimeInterval(4))
     }
 
     func testEstimatedLostDurationSeparatesSessionFromCapturedAudio() {
@@ -132,7 +138,7 @@ final class RecordingObservabilityTests: XCTestCase {
         XCTAssertEqual(snapshot.session.sessionElapsed, 8, accuracy: 0.001)
         XCTAssertEqual(snapshot.export.capturedAudioDuration, 5, accuracy: 0.001)
         XCTAssertEqual(snapshot.diagnostics.packetGapCount, 1)
-        XCTAssertEqual(snapshot.timeline.capturedSegments.count, 1)
+        XCTAssertEqual(snapshot.timeline.totalSegmentCount, 1)
     }
 }
 
