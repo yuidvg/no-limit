@@ -137,7 +137,9 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
         isNew
             ? obs.append(.sessionStarted(sessionID: sid, eventTime: .now()))
             : ()
-        log.info("[Rec] session \(sid) \(isNew ? "created" : "resumed from journal")")
+        let status = isNew ? "created" : "resumed from journal"
+        log.info("[Rec] session \(sid) \(status)")
+        FileLogger.shared.log("session \(sid) \(status)", category: "Rec")
     }
 
     /// BLE connected — end interruption, start new WAV segment, start pipeline
@@ -159,7 +161,9 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
 
         // New WAV segment for this connection period
         currentRecording = createRecording()
-        log.info("[Rec] new segment: \(self.currentRecording?.filename ?? "")")
+        let seg = currentRecording?.filename ?? ""
+        log.info("[Rec] new segment: \(seg)")
+        FileLogger.shared.log("new segment: \(seg)", category: "Rec")
 
         // Pipeline waits for codec
         codecObserver = friend.$codec
@@ -184,6 +188,7 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
             )
         }
         log.info("[Rec] BLE disconnected, session continues")
+        FileLogger.shared.log("BLE disconnected, session continues", category: "Rec")
     }
 
     // MARK: - Private
@@ -218,6 +223,7 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
         pipelineObserver = newPipeline.$isRecording
             .sink { [weak self] (_: Bool) in self?.objectWillChange.send() }
         log.info("[Rec] pipeline activated")
+        FileLogger.shared.log("pipeline activated", category: "Rec")
     }
 
     /// Close the current WAV segment and save to SwiftData.
@@ -250,6 +256,11 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     ) -> (RecordingChunkMetrics, Date) -> Void {
         let sid = obs.sessionID
         return { [weak obs] metrics, receivedAt in
+            let elapsed = obs?.latestSnapshot.session.sessionElapsed ?? 0
+            FileLogger.shared.heartbeat(
+                "alive: elapsed=\(Int(elapsed))s",
+                category: "Rec"
+            )
             obs?.append(
                 .chunkCaptured(
                     sessionID: sid,

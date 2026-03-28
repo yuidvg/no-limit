@@ -159,6 +159,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) {
             log.info("[App] scenePhase → \(String(describing: scenePhase))")
+            FileLogger.shared.log("scenePhase → \(scenePhase)", category: "App")
         }
         .onAppear {
             recordingManager.bleManager = bleManager

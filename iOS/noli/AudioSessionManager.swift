@@ -84,9 +84,11 @@ final class AudioSessionManager: ObservableObject {
                 case .began:
                     self.isActive = false
                     self.log.info("[AudioSession] Interruption began")
+                    FileLogger.shared.log("Interruption began", category: "Audio")
                 case .ended(let shouldResume):
                     self.isActive = true
                     self.log.info("[AudioSession] Interruption ended, shouldResume=\(shouldResume)")
+                    FileLogger.shared.log("Interruption ended, resume=\(shouldResume)", category: "Audio")
                     shouldResume ? self.resumeSilentPlayback() : ()
                 }
                 self.interruptions.send(event)

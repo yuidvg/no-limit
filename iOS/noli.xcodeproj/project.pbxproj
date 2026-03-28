@@ -20,6 +20,7 @@
 		917C2B262C53DEA30030C51F /* EditUserDeviceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 917C2B252C53DEA30030C51F /* EditUserDeviceView.swift */; };
 		91928F922BFFA69400C3B9B0 /* BLEAssignedNumber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91928F912BFFA69400C3B9B0 /* BLEAssignedNumber.swift */; };
 		91A0B0012D7C000000000001 /* AudioSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91A0B0002D7C000000000001 /* AudioSessionManager.swift */; };
+		91A0B0032D7C000000000002 /* FileLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91A0B0022D7C000000000002 /* FileLogger.swift */; };
 		91BC88942C214ABE0061AB2F /* RecordingPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91BC88932C214ABE0061AB2F /* RecordingPlayerView.swift */; };
 		91BC88962C214DAA0061AB2F /* RecordingTranscriptionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91BC88952C214DAA0061AB2F /* RecordingTranscriptionView.swift */; };
 		91BC88982C2353D50061AB2F /* RecordingInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91BC88972C2353D50061AB2F /* RecordingInfoView.swift */; };
@@ -78,6 +79,7 @@
 		917C2B252C53DEA30030C51F /* EditUserDeviceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditUserDeviceView.swift; sourceTree = "<group>"; };
 		91928F912BFFA69400C3B9B0 /* BLEAssignedNumber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEAssignedNumber.swift; sourceTree = "<group>"; };
 		91A0B0002D7C000000000001 /* AudioSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionManager.swift; sourceTree = "<group>"; };
+		91A0B0022D7C000000000002 /* FileLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileLogger.swift; sourceTree = "<group>"; };
 		91BC88932C214ABE0061AB2F /* RecordingPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPlayerView.swift; sourceTree = "<group>"; };
 		91BC88952C214DAA0061AB2F /* RecordingTranscriptionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingTranscriptionView.swift; sourceTree = "<group>"; };
 		91BC88972C2353D50061AB2F /* RecordingInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingInfoView.swift; sourceTree = "<group>"; };
@@ -248,6 +250,7 @@
 				9157F0352C3A9DDE00F4A5C6 /* Storage */,
 				91E0D38E2C4ACFFD000DB0C9 /* ServerAPI */,
 				91A0B0002D7C000000000001 /* AudioSessionManager.swift */,
+				91A0B0022D7C000000000002 /* FileLogger.swift */,
 				91EFC56E2BE003290098D265 /* RecordingManager.swift */,
 				BAA100062F80000000000002 /* RecordingFact.swift */,
 				BAA100082F80000000000002 /* RecordingProjection.swift */,
@@ -481,6 +484,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				91A0B0012D7C000000000001 /* AudioSessionManager.swift in Sources */,
+				91A0B0032D7C000000000002 /* FileLogger.swift in Sources */,
 				91CFACEE2C36966E0058A08C /* BLEScanner.swift in Sources */,
 				91EFC5552BDCEFBB0098D265 /* ContentView.swift in Sources */,
 				9157F0302C38373A00F4A5C6 /* Configuration.swift in Sources */,

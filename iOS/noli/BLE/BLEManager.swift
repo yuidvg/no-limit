@@ -198,6 +198,7 @@ extension BLEManager: CBCentralManagerDelegate {
         self.peripheral = peripheral
         targetPeripheral = peripheral
         log.info("Did connect to peripheral: \(peripheral.identifier)")
+        MainActor.assumeIsolated { FileLogger.shared.log("BLE connected", category: "BLE") }
         peripheral.delegate = self
         peripheral.discoverServices(nil)
     }
@@ -220,6 +221,8 @@ extension BLEManager: CBCentralManagerDelegate {
     ) {
         log.info("Did disconnect \(peripheral.identifier), isReconnecting: \(isReconnecting)")
         error.map { log.info("Disconnect error: \($0.localizedDescription)") }
+        let reason = error?.localizedDescription ?? "clean"
+        MainActor.assumeIsolated { FileLogger.shared.log("BLE disconnected: \(reason)", category: "BLE") }
 
         // Preserve connectedDevice across disconnects — the session layer outlives transport.
         // targetPeripheral is preserved — we want to reconnect to the same device.
