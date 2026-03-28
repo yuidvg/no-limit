@@ -100,6 +100,7 @@ enum RecordingInterruptionReason: String, Codable, Sendable {
     case bleDisconnected
     case manualStop
     case sdSyncDisconnected
+    case audioInterruption
 }
 
 enum RecordingFact: Equatable, Sendable {

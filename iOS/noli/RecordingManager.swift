@@ -38,6 +38,7 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     private var pipelineObserver: AnyCancellable?
     private var observationObserver: AnyCancellable?
     private var codecObserver: AnyCancellable?
+    private var interruptionObserver: AnyCancellable?
 
     nonisolated static func getDocumentsDirectory() -> URL {
         let paths = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)
@@ -234,6 +235,34 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
             )
         }
     }
+
+    // MARK: - Audio Interruption (capability signal)
+
+    func observeAudioInterruptions(_ manager: AudioSessionManager) {
+        interruptionObserver = manager.interruptions
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] event in self?.handleAudioInterruption(event) }
+    }
+
+    private func handleAudioInterruption(_ event: AudioInterruptionEvent) {
+        guard let sid = activeSessionID else { return }
+        switch event {
+        case .began:
+            pipeline?.suspend()
+            observation?.append(
+                .interruptionStarted(sessionID: sid, eventTime: .now(), reason: .audioInterruption)
+            )
+            log.info("[Rec] audio interruption began")
+        case .ended(let shouldResume):
+            guard shouldResume else { return }
+            pipeline?.resume()
+            friend?.enableAudioNotify()
+            observation?.append(.interruptionEnded(sessionID: sid, eventTime: .now()))
+            log.info("[Rec] audio interruption ended, resumed")
+        }
+    }
+
+    // MARK: - Queries
 
     func sessionSnapshot(at date: Date) -> RecordingProjectionSnapshot? {
         observation?.snapshot(at: date)

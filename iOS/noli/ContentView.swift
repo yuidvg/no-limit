@@ -155,6 +155,7 @@ struct ContentView: View {
         }
         .onAppear {
             recordingManager.bleManager = bleManager
+            recordingManager.observeAudioInterruptions(AudioSessionManager.shared)
             storageSyncManager.observationProvider = recordingManager
             checkSelectedDeviceFromConfiguration()
         }

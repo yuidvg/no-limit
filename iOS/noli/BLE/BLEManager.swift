@@ -24,6 +24,13 @@ class BLEManager: NSObject, ObservableObject {
 
     private static let restoreIdentifier = "com.pluralreality.omi.central"
 
+    /// Background-aware connect options — notify on all state transitions.
+    private nonisolated(unsafe) static let connectOptions: [String: Any] = [
+        CBConnectPeripheralOptionNotifyOnDisconnectionKey: true,
+        CBConnectPeripheralOptionNotifyOnConnectionKey: true,
+        CBConnectPeripheralOptionNotifyOnNotificationKey: true
+    ]
+
     init(deviceRegistry: WearableDeviceRegistry) {
         self.deviceRegistry = deviceRegistry
         super.init()
@@ -137,7 +144,7 @@ class BLEManager: NSObject, ObservableObject {
         log.info("Connecting to \(retrieved.identifier)")
         manager.connect(
             retrieved,
-            options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey: true]
+            options: Self.connectOptions
         )
         // connect does not timeout, need to explicitly cancel it
         uuidToConnect = nil
@@ -174,7 +181,7 @@ extension BLEManager: CBCentralManagerDelegate {
                 peripheralConnected = false
                 central.connect(
                     restored,
-                    options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey: true]
+                    options: Self.connectOptions
                 )
                 return
             }
@@ -201,7 +208,7 @@ extension BLEManager: CBCentralManagerDelegate {
         // can fire on transient errors. Immediately re-attempt.
         // No fact changes needed — targetPeripheral is set, peripheralConnected is false
         // → derived status remains .connecting
-        central.connect(peripheral, options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey: true])
+        central.connect(peripheral, options: Self.connectOptions)
     }
 
     func centralManager(
@@ -228,7 +235,7 @@ extension BLEManager: CBCentralManagerDelegate {
         // peripheral to appear. No exponential backoff needed — the OS handles it.
         // Derived status is .connecting (targetPeripheral set, peripheralConnected false).
         log.info("Auto-reconnecting to \(peripheral.identifier)")
-        central.connect(peripheral, options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey: true])
+        central.connect(peripheral, options: Self.connectOptions)
     }
 }
 
