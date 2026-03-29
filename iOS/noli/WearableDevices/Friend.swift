@@ -118,6 +118,11 @@ class Friend: WearableDevice, BatteryInformation {
         return WearableDeviceConfiguration(
             reference: "Friend",
             scanServiceUUID: audioServiceUUID,
+            serviceUUIDs: [
+                audioServiceUUID,
+                storageServiceUUID,
+                BatteryService.serviceUUID
+            ],
             notifyCharacteristicsUUIDs: [BatteryService.batteryLevelCharacteristicUUID])
     }
 

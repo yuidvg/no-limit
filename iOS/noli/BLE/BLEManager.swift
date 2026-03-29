@@ -6,7 +6,7 @@
 //
 
 import Foundation
-import CoreBluetooth
+@preconcurrency import CoreBluetooth
 import Combine
 import os
 
@@ -50,6 +50,9 @@ class BLEManager: NSObject, ObservableObject {
     @Published private(set) var peripheralConnected = false
     @Published private(set) var characteristicsReady = false
     @Published private(set) var connectedDevice: WearableDevice?
+    /// Number of reconnection attempts since last successful `.linked` state.
+    /// Reset to 0 when all characteristics are discovered. Exposed for UI (Issue #8).
+    @Published private(set) var reconnectAttempts = 0
 
     // MARK: - Derived state (pure function of facts, no assignment)
 
@@ -83,6 +86,15 @@ class BLEManager: NSObject, ObservableObject {
     private var uuidToConnect: UUID?
     private var peripheralToConnect: CBPeripheral?
 
+    /// Delay before auto-reconnecting after a timeout disconnect.
+    /// Prevents hammering the peripheral's BLE stack during cleanup.
+    private static let reconnectDelay: TimeInterval = 1.0
+
+    /// Peripheral awaiting deferred reconnect. Stored as instance state to
+    /// avoid capturing non-Sendable types in DispatchQueue closures (Swift 6).
+    private var pendingReconnectPeripheral: CBPeripheral?
+    private var reconnectTimer: Timer?
+
     func reconnect(to peripheralUUID: UUID) {
         uuidToConnect = peripheralUUID
         guard manager.state == .poweredOn else { return }
@@ -96,11 +108,15 @@ class BLEManager: NSObject, ObservableObject {
 
     func disconnect() {
         guard let peripheral else { return }
+        reconnectTimer?.invalidate()
+        reconnectTimer = nil
+        pendingReconnectPeripheral = nil
         manager.cancelPeripheralConnection(peripheral)
         targetPeripheral = nil
         peripheralConnected = false
         characteristicsReady = false
         connectedDevice = nil
+        reconnectAttempts = 0
     }
 
     func setNotify(enabled: Bool, forCharacteristics characteristicId: CBUUID) {
@@ -126,6 +142,35 @@ class BLEManager: NSObject, ObservableObject {
             return
         }
         peripheral.readValue(for: characteristic)
+    }
+
+    // MARK: - Deferred reconnect (Timer-based to avoid Sendable closure captures)
+
+    private func scheduleReconnect(peripheral: CBPeripheral, delay: TimeInterval) {
+        reconnectTimer?.invalidate()
+        pendingReconnectPeripheral = peripheral
+        guard delay > 0 else {
+            executeReconnect()
+            return
+        }
+        reconnectTimer = Timer.scheduledTimer(
+            timeInterval: delay, target: self,
+            selector: #selector(reconnectTimerFired), userInfo: nil, repeats: false
+        )
+    }
+
+    @objc private func reconnectTimerFired() {
+        executeReconnect()
+    }
+
+    private func executeReconnect() {
+        reconnectTimer?.invalidate()
+        reconnectTimer = nil
+        guard let peripheral = pendingReconnectPeripheral,
+              targetPeripheral != nil else { return }
+        pendingReconnectPeripheral = nil
+        log.info("Executing reconnect to \(peripheral.identifier)")
+        manager.connect(peripheral, options: Self.connectOptions)
     }
 
     /// Force connection to a peripheral irrelevant of the power state of the manager,
@@ -186,7 +231,10 @@ extension BLEManager: CBCentralManagerDelegate {
                 return
             }
             peripheralConnected = true
-            restored.discoverServices(nil)
+            let serviceFilter = connectedDevice
+                .map { type(of: $0).deviceConfiguration.serviceUUIDs }
+                .flatMap { $0.isEmpty ? nil : $0 }
+            restored.discoverServices(serviceFilter)
         }
     }
 
@@ -197,19 +245,34 @@ extension BLEManager: CBCentralManagerDelegate {
         characteristicsReady = false
         self.peripheral = peripheral
         targetPeripheral = peripheral
-        log.info("Did connect to peripheral: \(peripheral.identifier)")
-        MainActor.assumeIsolated { FileLogger.shared.log("BLE connected", category: "BLE") }
+        let attempt = self.reconnectAttempts
+        log.info("Did connect to peripheral: \(peripheral.identifier) (attempt \(attempt))")
+        MainActor.assumeIsolated {
+            FileLogger.shared.log("BLE connected (attempt \(attempt))", category: "BLE")
+        }
         peripheral.delegate = self
-        peripheral.discoverServices(nil)
+
+        // Filtered discovery: when the device type is already known (reconnect),
+        // discover only the services it needs. Avoids heavy GATT traffic from
+        // discovering Generic Access, Device Info, DFU, etc. that can trigger
+        // connection timeouts on resource-constrained peripherals.
+        let serviceFilter = connectedDevice
+            .map { type(of: $0).deviceConfiguration.serviceUUIDs }
+            .flatMap { $0.isEmpty ? nil : $0 }
+        peripheral.discoverServices(serviceFilter)
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
-        log.error("Failed to connect: \(error?.localizedDescription ?? "unknown")")
+        self.reconnectAttempts += 1
+        let attempt = self.reconnectAttempts
+        let reason = error?.localizedDescription ?? "unknown"
+        log.error("Failed to connect (attempt \(attempt)): \(reason)")
+        MainActor.assumeIsolated {
+            FileLogger.shared.log("BLE failToConnect (attempt \(attempt)): \(reason)", category: "BLE")
+        }
         // Retry — CoreBluetooth connect() doesn't timeout, but didFailToConnect
-        // can fire on transient errors. Immediately re-attempt.
-        // No fact changes needed — targetPeripheral is set, peripheralConnected is false
-        // → derived status remains .connecting
-        central.connect(peripheral, options: Self.connectOptions)
+        // can fire on transient errors. Re-attempt after delay.
+        scheduleReconnect(peripheral: peripheral, delay: Self.reconnectDelay)
     }
 
     func centralManager(
@@ -219,10 +282,17 @@ extension BLEManager: CBCentralManagerDelegate {
         isReconnecting: Bool,
         error: (any Error)?
     ) {
-        log.info("Did disconnect \(peripheral.identifier), isReconnecting: \(isReconnecting)")
+        reconnectAttempts += 1
+        let attempt = reconnectAttempts
+        log.info("Did disconnect \(peripheral.identifier), attempt \(attempt), isReconnecting: \(isReconnecting)")
         error.map { log.info("Disconnect error: \($0.localizedDescription)") }
         let reason = error?.localizedDescription ?? "clean"
-        MainActor.assumeIsolated { FileLogger.shared.log("BLE disconnected: \(reason)", category: "BLE") }
+        MainActor.assumeIsolated {
+            FileLogger.shared.log(
+                "BLE disconnected: \(reason) (attempt \(attempt))",
+                category: "BLE"
+            )
+        }
 
         // Preserve connectedDevice across disconnects — the session layer outlives transport.
         // targetPeripheral is preserved — we want to reconnect to the same device.
@@ -234,11 +304,14 @@ extension BLEManager: CBCentralManagerDelegate {
         characteristicsReady = false
         disconnected.send()
 
-        // Auto-reconnect: CoreBluetooth's connect() waits indefinitely for the
-        // peripheral to appear. No exponential backoff needed — the OS handles it.
-        // Derived status is .connecting (targetPeripheral set, peripheralConnected false).
-        log.info("Auto-reconnecting to \(peripheral.identifier)")
-        central.connect(peripheral, options: Self.connectOptions)
+        // Auto-reconnect with debounce: when the disconnect was a timeout error,
+        // delay 1s to let the peripheral's BLE stack clean up. For clean disconnects
+        // or out-of-range cases, reconnect immediately — CoreBluetooth's connect()
+        // waits indefinitely for the peripheral to appear.
+        let isTimeout = reason.contains("timed out")
+        let delay = isTimeout ? Self.reconnectDelay : 0
+        log.info("Auto-reconnecting to \(peripheral.identifier) in \(delay)s")
+        scheduleReconnect(peripheral: peripheral, delay: delay)
     }
 }
 
@@ -292,7 +365,15 @@ extension BLEManager: CBPeripheralDelegate {
         // can safely call setNotify/writeValue/readValue for any characteristic.
         pendingServiceDiscovery -= 1
         guard pendingServiceDiscovery <= 0, connectedDevice != nil else { return }
-        log.info("All characteristics discovered, setting linked")
+        let attempts = reconnectAttempts
+        reconnectAttempts = 0
+        log.info("All characteristics discovered, setting linked (after \(attempts) attempt(s))")
+        MainActor.assumeIsolated {
+            FileLogger.shared.log(
+                "BLE linked (after \(attempts) attempt(s))",
+                category: "BLE"
+            )
+        }
         characteristicsReady = true
     }
 

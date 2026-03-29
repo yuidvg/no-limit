@@ -26,6 +26,7 @@ class WearableDevice: ObservableObject {
         return WearableDeviceConfiguration(
             reference: "Abstract",
             scanServiceUUID: CBUUID(),
+            serviceUUIDs: [],
             notifyCharacteristicsUUIDs: []
         )
     }
@@ -34,13 +35,18 @@ class WearableDevice: ObservableObject {
 
 struct WearableDeviceConfiguration {
     /// Name of the device itself (not the individual instance)
-    var reference: WearableDevice.DeviceReference
+    let reference: WearableDevice.DeviceReference
 
     /// UUID of service that identifies the device when scanning for BLE peripherals
-    var scanServiceUUID: CBUUID
+    let scanServiceUUID: CBUUID
+
+    /// All service UUIDs the device requires — used for filtered discovery on reconnect.
+    /// Filtered discovery avoids the heavy GATT traffic of discovering every service
+    /// (Generic Access, Device Info, DFU, etc.) which can trigger connection timeouts.
+    let serviceUUIDs: [CBUUID]
 
     /// UUID of characterstics for which it wants a notification (from the start)
-    var notifyCharacteristicsUUIDs: [CBUUID]
+    let notifyCharacteristicsUUIDs: [CBUUID]
 }
 
 enum WearableDeviceStatus {
