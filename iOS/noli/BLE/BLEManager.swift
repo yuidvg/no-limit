@@ -202,8 +202,11 @@ extension BLEManager: CBCentralManagerDelegate {
         log.info("Central manager state: \(String(describing: central.state.rawValue))")
         radioOn = (central.state == .poweredOn)
 
-        guard central.state == .poweredOn, uuidToConnect != nil else { return }
-        forceConnect()
+        guard central.state == .poweredOn else { return }
+        // Deferred restore reconnect (willRestoreState fires before poweredOn)
+        pendingReconnectPeripheral != nil ? executeReconnect() : ()
+        // Explicit reconnect request
+        uuidToConnect != nil ? forceConnect() : ()
     }
 
     // MARK: - State Restoration
@@ -222,12 +225,12 @@ extension BLEManager: CBCentralManagerDelegate {
 
             // Peripheral may still be connected — re-discover services to rebuild registries
             guard restored.state == .connected else {
-                log.info("Restored peripheral not connected, reconnecting")
+                log.info("Restored peripheral not connected, deferring to poweredOn")
                 peripheralConnected = false
-                central.connect(
-                    restored,
-                    options: Self.connectOptions
-                )
+                // Don't call connect() here — radio may not be poweredOn yet.
+                // Store in pendingReconnectPeripheral; centralManagerDidUpdateState
+                // will call executeReconnect() once the radio is ready.
+                pendingReconnectPeripheral = restored
                 return
             }
             peripheralConnected = true

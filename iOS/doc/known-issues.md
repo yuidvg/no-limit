@@ -10,12 +10,6 @@
 
 **Location**: `NoliApp.swift:19` → `AudioSessionManager.activate()` → `AVAudioSession.setActive(true)`
 
-## willRestoreState API MISUSE warning
+## ~~willRestoreState API MISUSE warning~~ (fixed)
 
-**Symptom**: Console log shows `API MISUSE: <CBCentralManager> can only accept this command while in the powered on state` on app launch.
-
-**Cause**: `willRestoreState` calls `connect()` before `centralManagerDidUpdateState` fires with `.poweredOn`. CoreBluetooth queues the command and executes it once powered on — no functional impact.
-
-**Impact**: None. The connection succeeds after `poweredOn`. Warning is cosmetic.
-
-**Location**: `BLEManager.swift` — `willRestoreState` → `central.connect()`
+Fixed in commit `a47779c` → deferred `connect()` to `centralManagerDidUpdateState`.
