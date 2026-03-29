@@ -45,11 +45,11 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
         return paths[0]
     }
 
-    func createRecording() -> Recording {
+    func createRecording(codecType: Friend.FriendCodec) -> Recording {
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyyMMdd_HHmmss"
         let timestamp = dateFormatter.string(from: Date())
-        return Recording(filename: "Recording_\(timestamp).wav")
+        return Recording(filename: "Recording_\(timestamp).\(codecType.fileExtension)")
     }
 
     private func add(modelContext: ModelContext, recording: Recording) {
@@ -159,13 +159,8 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
         ensureSession()
         endInterruptionIfNeeded()
 
-        // New WAV segment for this connection period
-        currentRecording = createRecording()
-        let seg = currentRecording?.filename ?? ""
-        log.info("[Rec] new segment: \(seg)")
-        FileLogger.shared.log("new segment: \(seg)", category: "Rec")
-
-        // Pipeline waits for codec
+        // Pipeline waits for codec — recording created in startPipeline
+        // where codec type determines file extension (.ogg vs .wav)
         codecObserver = friend.$codec
             .compactMap { $0 }
             .first()
@@ -203,11 +198,17 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     private func startPipeline() {
         guard pipeline == nil,
               let friend, let codecType = friend.codec,
-              let bleManager, let obs = observation,
-              let recording = currentRecording
+              let bleManager, let obs = observation
         else { return }
         codecObserver?.cancel()
         codecObserver = nil
+
+        // Create recording here — codec type determines file extension
+        currentRecording = createRecording(codecType: codecType)
+        guard let recording = currentRecording else { return }
+        let seg = recording.filename
+        log.info("[Rec] new segment: \(seg)")
+        FileLogger.shared.log("new segment: \(seg)", category: "Rec")
 
         guard let newPipeline = RecordingPipeline(
             source: bleManager.valueChanges,

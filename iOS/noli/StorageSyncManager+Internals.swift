@@ -20,12 +20,28 @@ extension StorageSyncManager {
         return newCodec
     }
 
-    func makeOutputFile(codec: Codec) -> (url: URL, file: AVAudioFile)? {
+    func makeOutputFile(codec: Codec, isOpus: Bool) -> (url: URL, file: AVAudioFile?)? {
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyyMMdd_HHmmss"
-        let filename = "SDSync_\(dateFormatter.string(from: Date())).wav"
+        let ext = isOpus ? "opus" : "wav"
+        let filename = "SDSync_\(dateFormatter.string(from: Date())).\(ext)"
         let fileURL = RecordingManager.getDocumentsDirectory().appendingPathComponent(filename)
 
+        // Opus: write raw frames to Ogg container (no decode needed)
+        guard !isOpus else {
+            guard let writer = try? OggOpusWriter(
+                url: fileURL,
+                sampleRate: UInt32(codec.sampleRate)
+            ) else {
+                log.error("[SDSync] Failed to create Ogg output file")
+                state = .error("File creation failed")
+                return nil
+            }
+            oggWriter = writer
+            return (fileURL, nil)
+        }
+
+        // PCM/MuLaw: decode to WAV
         guard
             let format = AVAudioFormat(
                 commonFormat: .pcmFormatInt16,
@@ -40,7 +56,7 @@ extension StorageSyncManager {
                 interleaved: false
             )
         else {
-            log.error("[SDSync] Failed to create output file")
+            log.error("[SDSync] Failed to create WAV output file")
             state = .error("File creation failed")
             return nil
         }
@@ -159,11 +175,34 @@ extension StorageSyncManager {
     }
 
     func flushFramesToDisk(_ frames: [Data]) -> RecordingChunkMetrics? {
-        guard let codec, let recordingFile, !frames.isEmpty else { return nil }
+        guard let codec, !frames.isEmpty else { return nil }
 
+        // Opus path: write raw frames to Ogg container (no decode)
+        if let oggWriter, isOpusCodec {
+            let validFrames = frames.filter { !$0.isEmpty }
+            let skipped = frames.count - validFrames.count
+            if skipped > 0 {
+                log.warning("[SDSync] Skipped \(skipped)/\(frames.count) empty frames")
+            }
+            do {
+                try oggWriter.writeFrames(validFrames)
+                let sampleCount = validFrames.count * Int(codec.sampleRate / 1000 * 20)
+                writtenSampleCount += sampleCount
+                return RecordingChunkMetrics(
+                    byteCount: validFrames.reduce(0) { $0 + $1.count },
+                    sampleCount: sampleCount,
+                    sampleRate: codec.sampleRate
+                )
+            } catch {
+                log.error("[SDSync] Ogg write error: \(error.localizedDescription)")
+                return nil
+            }
+        }
+
+        // PCM/MuLaw path: decode and write WAV
+        guard let recordingFile else { return nil }
         let decoded = frames.compactMap { try? codec.decode(data: $0) }
         let skipped = frames.count - decoded.count
-
         if skipped > 0 {
             log.warning("[SDSync] Skipped \(skipped)/\(frames.count) bad frames")
         }
@@ -245,11 +284,13 @@ extension StorageSyncManager {
             let codec
         else { return }
 
+        let fileDuration = oggWriter.map(\.duration)
+            ?? (codec.sampleRate > 0 ? Double(writtenSampleCount) / codec.sampleRate : 0)
         observation.append(
             .exportFinalized(
                 sessionID: observation.sessionID,
                 eventTime: .now(),
-                fileDuration: codec.sampleRate > 0 ? Double(writtenSampleCount) / codec.sampleRate : 0,
+                fileDuration: fileDuration,
                 sampleCount: writtenSampleCount
             )
         )
@@ -285,8 +326,11 @@ extension StorageSyncManager {
         storageObserver?.cancel()
         storageObserver = nil
         characteristicUUID.map { bleManager?.setNotify(enabled: false, forCharacteristics: $0) }
+        try? oggWriter?.finalize()
+        oggWriter = nil
         recordingFile = nil
         codec = nil
+        isOpusCodec = false
         characteristicUUID = nil
         activeObservation = nil
         usesStandaloneObservation = false
