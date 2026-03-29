@@ -35,47 +35,17 @@ struct ContentView: View {
                 // NOTE: have row more stable, format / icon locations should be
                 // identical irrelevant of state, going a bit all over the place
 
-                if selectedDevice != nil {
-                    HStack {
-                        Text(selectedDevice!.name)
-                            .font(.title3)
-                            .padding(.trailing, 20)
-                        if let wearable {
-                            WearableDeviceHeaderView(wearable: wearable)
-                        } else {
-                            if bleManager.status == .connecting {
-                                ProgressView()
-                                    .padding(.trailing, 30)
-                                Button {
-                                    bleManager.stopConnecting()
-                                } label: {
-                                    Image(systemName: "stop.circle")
-                                }
-                            } else {
-                                ZStack {
-                                    ProgressView().hidden()
-                                    Image(systemName: "wifi.slash")
-                                }
-                                .padding(.trailing, 30)
-                                Button {
-                                    bleManager.reconnect(to: selectedDevice!.deviceIdentifier)
-                                } label: {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                            }
-                        }
-                        if devices.count > 1 {
-                            Button {
-                                isSelectingDevice = true
-                            } label: {
-                                Image(systemName: "chevron.forward")
-                            }
-                        }
-                    }
+                if let selectedDevice {
+                    DeviceStatusHeader(
+                        device: selectedDevice,
+                        wearable: wearable,
+                        bleManager: bleManager,
+                        showDevicePicker: devices.count > 1,
+                        onPickDevice: { isSelectingDevice = true }
+                    )
                 } else {
                     Text("No recording device selected")
                     Text("Go to Settings to select one")
-                    // NOTE: should have link here to go to add device directly
                 }
                 if selectedDevice != nil, wearable != nil {
                     CaptureStatusView(recordingManager: recordingManager)
@@ -101,7 +71,7 @@ struct ContentView: View {
                     }
                 }
                 ToolbarItemGroup {
-                    Text(String(describing: bleManager.status)) // NOTE: remove, only for debug
+                    ConnectionIndicator(status: bleManager.status)
                 }
                 #endif
             }
