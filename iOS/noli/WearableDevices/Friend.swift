@@ -153,6 +153,9 @@ class Friend: WearableDevice, BatteryInformation {
         case µLaw16 = 10, µLaw8
         case opus16 = 20, opus8
 
+        var isOpus: Bool { self == .opus16 || self == .opus8 }
+        var fileExtension: String { isOpus ? "opus" : "wav" }
+
         var codec: Codec {
             get throws {
                 switch self {

@@ -147,8 +147,9 @@ final class RecordingPipeline: ObservableObject {
         self.recording = recording
 
         // Effect boundary: initialize codec and open file.
+        // Opus: raw frames → Ogg container (no decode). Others: decode → WAV.
         guard let codec = try? codecType.codec,
-              recording.startRecording(usingCodec: codec) else {
+              recording.startRecording(usingCodec: codec, isOpus: codecType.isOpus) else {
             log.error("Failed to initialize codec or recording file")
             return nil
         }

@@ -57,6 +57,7 @@ class Recording: Identifiable {
     @Transient private var audioFormat: AVAudioFormat?
     @Transient private var codec: Codec?
     @Transient private var recordingFile: AVAudioFile?
+    @Transient private var oggWriter: OggOpusWriter?
     @Transient private var writtenSampleCount = 0
     @Transient private var sampleRate: Double = 0
 
@@ -67,28 +68,38 @@ class Recording: Identifiable {
     }
 
     private static func extractStartDate(filename: String) -> Date {
-        let timestampString = filename.deletingPrefix("Recording_").deletingSuffix(".wav")
+        let stem = filename
+            .deletingPrefix("Recording_")
+            .deletingPrefix("SDSync_")
+            .deletingSuffix(".wav")
+            .deletingSuffix(".opus")
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyyMMdd_HHmmss"
-        return dateFormatter.date(from: timestampString) ?? Date()
+        return dateFormatter.date(from: stem) ?? Date()
     }
 
     func readInfo() {
-        if let file = try? AVAudioFile(forReading: fileURL) {
+        // AVAudioFile can read WAV but not Ogg. For Ogg, duration comes from storedDuration.
+        guard filename.hasSuffix(".wav") else { return }
+        (try? AVAudioFile(forReading: fileURL)).map { file in
             duration = Duration.seconds(Double(file.length) / file.fileFormat.sampleRate)
         }
     }
 
-    func startRecording(usingCodec codec: Codec) -> Bool {
+    /// Start recording. For Opus codecs, writes raw Opus in Ogg container (no decode).
+    /// For PCM/MuLaw, decodes to WAV as before.
+    func startRecording(usingCodec codec: Codec, isOpus: Bool = false) -> Bool {
         self.codec = codec
         writtenSampleCount = 0
         sampleRate = codec.sampleRate
-        audioFormat = AVAudioFormat(
-            commonFormat: .pcmFormatInt16,
-            sampleRate: codec.sampleRate,
-            channels: 1,
-            interleaved: false
-        )
+
+        guard !isOpus else {
+            oggWriter = try? OggOpusWriter(
+                url: fileURL,
+                sampleRate: UInt32(codec.sampleRate)
+            )
+            return oggWriter != nil
+        }
 
         let recordingFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16,
@@ -107,39 +118,57 @@ class Recording: Identifiable {
     }
 
     func append(packets: [AudioPacket]) -> RecordingChunkMetrics? {
-        if let recordingFile, let codec {
+        // Opus path: write raw frames to Ogg container (no decode)
+        if let oggWriter {
             do {
-                var decodedDataBlock = Data()
-                for packet in packets {
-                    try decodedDataBlock.append(codec.decode(data: packet.packetData))
-                }
-                guard !decodedDataBlock.isEmpty else { return nil }
-                let pcmBuffer = try codec.pcmBuffer(decodedData: decodedDataBlock)
-                try recordingFile.write(from: pcmBuffer)
-                let sampleCount = Int(pcmBuffer.frameLength)
+                let frames = packets.map(\.packetData)
+                try oggWriter.writeFrames(frames)
+                let sampleCount = packets.count * 320  // 20ms × sampleRate/1000
                 writtenSampleCount += sampleCount
-                duration = Duration.seconds(sampleRate > 0 ? Double(writtenSampleCount) / sampleRate : 0)
-
+                duration = Duration.seconds(oggWriter.duration)
                 return RecordingChunkMetrics(
-                    byteCount: packets.reduce(0) { $0 + $1.packetData.count },
+                    byteCount: frames.reduce(0) { $0 + $1.count },
                     sampleCount: sampleCount,
-                    sampleRate: codec.sampleRate
+                    sampleRate: sampleRate
                 )
             } catch {
                 print(error.localizedDescription)
+                return nil
             }
         }
-        return nil
+        // PCM/MuLaw path: decode and write WAV
+        guard let recordingFile, let codec else { return nil }
+        do {
+            var decodedDataBlock = Data()
+            for packet in packets {
+                try decodedDataBlock.append(codec.decode(data: packet.packetData))
+            }
+            guard !decodedDataBlock.isEmpty else { return nil }
+            let pcmBuffer = try codec.pcmBuffer(decodedData: decodedDataBlock)
+            try recordingFile.write(from: pcmBuffer)
+            let sampleCount = Int(pcmBuffer.frameLength)
+            writtenSampleCount += sampleCount
+            duration = Duration.seconds(sampleRate > 0 ? Double(writtenSampleCount) / sampleRate : 0)
+            return RecordingChunkMetrics(
+                byteCount: packets.reduce(0) { $0 + $1.packetData.count },
+                sampleCount: sampleCount,
+                sampleRate: codec.sampleRate
+            )
+        } catch {
+            print(error.localizedDescription)
+            return nil
+        }
     }
 
     func closeRecording() -> RecordingExportSummary? {
-        let summary = sampleRate > 0
-            ? RecordingExportSummary(
-                fileDuration: Double(writtenSampleCount) / sampleRate,
-                sampleCount: writtenSampleCount
-            )
-            : nil
-        duration = summary.map { Duration.seconds($0.fileDuration) }
+        let fileDuration = oggWriter.map(\.duration)
+            ?? (sampleRate > 0 ? Double(writtenSampleCount) / sampleRate : nil)
+        let summary = fileDuration.map {
+            RecordingExportSummary(fileDuration: $0, sampleCount: writtenSampleCount)
+        }
+        duration = fileDuration.map { Duration.seconds($0) }
+        try? oggWriter?.finalize()
+        oggWriter = nil
         recordingFile = nil
         codec = nil
         sampleRate = 0

@@ -20,6 +20,8 @@ final class StorageSyncManager: ObservableObject {
     var storageObserver: AnyCancellable?
     var codec: Codec?
     var recordingFile: AVAudioFile?
+    var oggWriter: OggOpusWriter?
+    var isOpusCodec = false
     var characteristicUUID: CBUUID?
     weak var bleManager: BLEManager?
     weak var observationProvider: (any RecordingObservationProviding)?
@@ -108,9 +110,11 @@ final class StorageSyncManager: ObservableObject {
         self.writtenSampleCount = 0
         self.cumulativeAudioDuration = 0
 
+        self.isOpusCodec = codecType.isOpus
+
         guard
             let newCodec = makeCodec(codecType),
-            let output = makeOutputFile(codec: newCodec)
+            let output = makeOutputFile(codec: newCodec, isOpus: codecType.isOpus)
         else { return }
 
         attachObservation(fileURL: output.url)
