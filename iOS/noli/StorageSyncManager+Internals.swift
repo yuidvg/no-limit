@@ -24,7 +24,10 @@ extension StorageSyncManager {
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyyMMdd_HHmmss"
         let ext = isOpus ? "opus" : "wav"
-        let filename = "SDSync_\(dateFormatter.string(from: Date())).\(ext)"
+        // Use estimated capture start for filename (when available),
+        // falling back to transfer time.
+        let captureDate = estimatedCaptureStart ?? Date()
+        let filename = "SDSync_\(dateFormatter.string(from: captureDate)).\(ext)"
         let fileURL = RecordingManager.getDocumentsDirectory().appendingPathComponent(filename)
 
         // Opus: write raw frames to Ogg container (no decode needed)
