@@ -155,6 +155,12 @@ class Friend: WearableDevice, BatteryInformation {
 
         var isOpus: Bool { self == .opus16 || self == .opus8 }
         var fileExtension: String { isOpus ? "opus" : "wav" }
+        var sampleRate: Double {
+            switch self {
+            case .pcm8, .µLaw8, .opus8: 8000.0
+            case .pcm16, .µLaw16, .opus16: 16000.0
+            }
+        }
 
         var codec: Codec {
             get throws {
