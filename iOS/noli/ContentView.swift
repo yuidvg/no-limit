@@ -17,6 +17,7 @@ struct ContentView: View {
 
     @StateObject var recordingManager = RecordingManager()
     @StateObject var storageSyncManager = StorageSyncManager()
+    @StateObject var chunkUploadService = ChunkUploadService()
     @StateObject var bleManager = BLEManager(deviceRegistry: WearableDeviceRegistry.shared)
 
     @State var selectedDevice: UserDevice?
@@ -130,12 +131,19 @@ struct ContentView: View {
         .onChange(of: scenePhase) {
             log.info("[App] scenePhase → \(String(describing: scenePhase))")
             FileLogger.shared.log("scenePhase → \(scenePhase)", category: "App")
+            scenePhase == .active
+                ? chunkUploadService.drainQueue()
+                : scenePhase == .background
+                    ? chunkUploadService.pause()
+                    : ()
         }
         .onAppear {
             recordingManager.bleManager = bleManager
+            recordingManager.chunkUploadService = chunkUploadService
             recordingManager.ensureSession()
             recordingManager.observeAudioInterruptions(AudioSessionManager.shared)
             storageSyncManager.observationProvider = recordingManager
+            configureServerURL()
             checkSelectedDeviceFromConfiguration()
         }
     }
@@ -159,6 +167,11 @@ struct ContentView: View {
         } catch {
             print(error.localizedDescription)
         }
+    }
+
+    private func configureServerURL() {
+        let serverName = (try? getOrCreateConfiguration(modelContext: modelContext))?.serverName
+        chunkUploadService.serverBaseURL = serverName.flatMap(URL.init(string:))
     }
 
     private func selectDevice(_ newDevice: UserDevice) {

@@ -35,6 +35,9 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     /// BLEManager reference — needed to wire pipeline to valueChanges.
     weak var bleManager: BLEManager?
 
+    /// Upload service — receives completed chunks for server upload.
+    weak var chunkUploadService: ChunkUploadService?
+
     /// Chunk assembler — accumulates 60s of Opus frames for upload.
     private var chunkAssembler: ChunkAssembler?
 
@@ -214,9 +217,15 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
         FileLogger.shared.log("new segment: \(seg)", category: "Rec")
 
         // Chunk assembler for streaming upload (Opus only)
+        let sampleRate = UInt32(codecType.sampleRate)
         let assembler: ChunkAssembler? = codecType.isOpus
-            ? ChunkAssembler(sessionID: obs.sessionID, sampleRate: UInt32(codecType.sampleRate))
+            ? ChunkAssembler(sessionID: obs.sessionID, sampleRate: sampleRate)
             : nil
+        assembler?.onChunkReady = { [weak self] chunk in
+            DispatchQueue.main.async {
+                self?.chunkUploadService?.enqueue(chunk, sampleRate: sampleRate)
+            }
+        }
         chunkAssembler = assembler
 
         guard let newPipeline = RecordingPipeline(
