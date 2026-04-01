@@ -6,29 +6,27 @@
 import XCTest
 @testable import Noli
 
+@MainActor
 final class ChunkAssemblerTests: XCTestCase {
 
     private let testSampleRate: UInt32 = 16000
     private let fakeFrame = Data(repeating: 0xAB, count: 20)
 
-    private var assembler: ChunkAssembler!
-    private var sessionID: UUID!
-
-    override func setUp() {
-        super.setUp()
-        sessionID = UUID()
-        assembler = ChunkAssembler(sessionID: sessionID, sampleRate: testSampleRate)
+    private func makeAssembler(sessionID: UUID = UUID()) -> (ChunkAssembler, UUID) {
+        let assembler = ChunkAssembler(sessionID: sessionID, sampleRate: testSampleRate)
+        return (assembler, sessionID)
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         try? FileManager.default.removeItem(at: ChunkAssembler.chunkDirectory)
-        assembler = nil
-        super.tearDown()
+        try await super.tearDown()
     }
 
     // MARK: - Accumulation & Flush at 3000 frames
 
     func testFlushesAtTargetFrameCount() throws {
+        let sid = UUID()
+        let (assembler, _) = makeAssembler(sessionID: sid)
         let chunkExpectation = expectation(description: "onChunkReady called")
         var receivedChunk: ChunkFile?
 
@@ -50,7 +48,7 @@ final class ChunkAssemblerTests: XCTestCase {
         waitForExpectations(timeout: 5)
 
         let chunk = try XCTUnwrap(receivedChunk)
-        XCTAssertEqual(chunk.sessionID, sessionID)
+        XCTAssertEqual(chunk.sessionID, sid)
         XCTAssertEqual(chunk.index, 0)
         XCTAssertEqual(chunk.frameCount, ChunkAssembler.targetFrameCount)
         XCTAssertEqual(chunk.startDate, startDate)
@@ -62,6 +60,7 @@ final class ChunkAssemblerTests: XCTestCase {
     // MARK: - Partial flush via flushRemaining
 
     func testFlushRemainingProducesPartialChunk() throws {
+        let (assembler, _) = makeAssembler()
         let chunkExpectation = expectation(description: "onChunkReady called")
         var receivedChunk: ChunkFile?
 
@@ -94,6 +93,7 @@ final class ChunkAssemblerTests: XCTestCase {
     // MARK: - No flush when empty
 
     func testFlushRemainingDoesNothingWhenEmpty() {
+        let (assembler, _) = makeAssembler()
         var callbackCalled = false
         assembler.onChunkReady = { _ in callbackCalled = true }
 
@@ -105,6 +105,7 @@ final class ChunkAssemblerTests: XCTestCase {
     // MARK: - Below threshold does not flush
 
     func testDoesNotFlushBelowThreshold() {
+        let (assembler, _) = makeAssembler()
         var callbackCalled = false
         assembler.onChunkReady = { _ in callbackCalled = true }
 
@@ -118,6 +119,7 @@ final class ChunkAssemblerTests: XCTestCase {
     // MARK: - Chunk index increments
 
     func testChunkIndexIncrements() {
+        let (assembler, _) = makeAssembler()
         var chunks: [ChunkFile] = []
         let chunkExpectation = expectation(description: "two chunks")
         chunkExpectation.expectedFulfillmentCount = 2
@@ -127,9 +129,13 @@ final class ChunkAssemblerTests: XCTestCase {
             chunkExpectation.fulfill()
         }
 
-        let totalFrames = ChunkAssembler.targetFrameCount * 2
-        let batch = Array(repeating: fakeFrame, count: totalFrames)
-        assembler.appendFrames(batch, receivedAt: Date())
+        // Feed in batches of 100 (like the real BLE pipeline) to cross threshold twice
+        let batchSize = 100
+        let totalBatches = (ChunkAssembler.targetFrameCount * 2) / batchSize
+        (0..<totalBatches).forEach { batchIndex in
+            let batch = Array(repeating: fakeFrame, count: batchSize)
+            assembler.appendFrames(batch, receivedAt: Date(timeIntervalSince1970: Double(batchIndex)))
+        }
 
         waitForExpectations(timeout: 5)
 
@@ -141,6 +147,7 @@ final class ChunkAssemblerTests: XCTestCase {
     // MARK: - Chunk file is valid Ogg/Opus
 
     func testChunkFileStartsWithOggMagic() throws {
+        let (assembler, _) = makeAssembler()
         let chunkExpectation = expectation(description: "chunk ready")
         var receivedChunk: ChunkFile?
 
