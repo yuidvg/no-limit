@@ -35,6 +35,9 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     /// BLEManager reference — needed to wire pipeline to valueChanges.
     weak var bleManager: BLEManager?
 
+    /// Chunk assembler — accumulates 60s of Opus frames for upload.
+    private var chunkAssembler: ChunkAssembler?
+
     private var pipelineObserver: AnyCancellable?
     private var observationObserver: AnyCancellable?
     private var codecObserver: AnyCancellable?
@@ -210,11 +213,18 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
         log.info("[Rec] new segment: \(seg)")
         FileLogger.shared.log("new segment: \(seg)", category: "Rec")
 
+        // Chunk assembler for streaming upload (Opus only)
+        let assembler: ChunkAssembler? = codecType.isOpus
+            ? ChunkAssembler(sessionID: obs.sessionID, sampleRate: UInt32(codecType.sampleRate))
+            : nil
+        chunkAssembler = assembler
+
         guard let newPipeline = RecordingPipeline(
             source: bleManager.valueChanges,
             audioUUID: Friend.audioCharacteristicUUID,
             recording: recording,
             codecType: codecType,
+            chunkAssembler: assembler,
             onChunkCaptured: makeChunkHandler(obs),
             onPacketGapObserved: makeGapHandler(obs)
         ) else { return }
@@ -230,6 +240,10 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     /// Close the current WAV segment and save to SwiftData.
     /// Does NOT end the session or clear the observation.
     private func closeSegment(modelContext: ModelContext) {
+        // Flush any remaining chunk frames before closing
+        chunkAssembler?.flushRemaining(endDate: Date())
+        chunkAssembler = nil
+
         let exportSummary = pipeline.flatMap { $0.end() }
         pipeline = nil
         pipelineObserver = nil
@@ -294,8 +308,11 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
         }
     }
 
-    // MARK: - Audio Interruption (capability signal)
+}
 
+// MARK: - Audio Interruption & Queries
+
+extension RecordingManager {
     func observeAudioInterruptions(_ manager: AudioSessionManager) {
         interruptionObserver = manager.interruptions
             .receive(on: DispatchQueue.main)
@@ -319,8 +336,6 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
             log.info("[Rec] audio interruption ended, resumed")
         }
     }
-
-    // MARK: - Queries
 
     func sessionSnapshot(at date: Date) -> RecordingProjectionSnapshot? {
         observation?.snapshot(at: date)

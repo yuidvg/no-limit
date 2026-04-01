@@ -50,13 +50,14 @@
 		BA9A32932F5DE57C00000001 /* StorageSyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32922F5DE57C00000001 /* StorageSyncManager.swift */; };
 		BA9A32953F5DE57C00000002 /* StorageSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32943F5DE57C00000002 /* StorageSyncView.swift */; };
 		BA9A32B02F80000000000002 /* DeviceStatusHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32B02F80000000000001 /* DeviceStatusHeader.swift */; };
+		BA9A32C02F80000000000002 /* OggOpusWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32C02F80000000000001 /* OggOpusWriter.swift */; };
 		BAA100032F80000000000001 /* RecordingObservabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA100042F80000000000001 /* RecordingObservabilityTests.swift */; };
 		BAA100052F80000000000002 /* RecordingFact.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA100062F80000000000002 /* RecordingFact.swift */; };
 		BAA100072F80000000000002 /* RecordingProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA100082F80000000000002 /* RecordingProjection.swift */; };
 		BAA100092F80000000000002 /* RecordingFactJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA1000A2F80000000000002 /* RecordingFactJournal.swift */; };
 		BAA1000B2F80000000000003 /* StorageSyncCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA1000C2F80000000000003 /* StorageSyncCore.swift */; };
 		BAA1000D2F80000000000003 /* StorageSyncManager+Internals.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA1000E2F80000000000003 /* StorageSyncManager+Internals.swift */; };
-		BA9A32C02F80000000000002 /* OggOpusWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32C02F80000000000001 /* OggOpusWriter.swift */; };
+		BA9A32D02F90000000000002 /* ChunkAssembler.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32D02F90000000000001 /* ChunkAssembler.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -109,7 +110,6 @@
 		91EFC5662BDCFBED0098D265 /* Friend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Friend.swift; sourceTree = "<group>"; };
 		91EFC5682BDCFC520098D265 /* PAL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PAL.swift; sourceTree = "<group>"; };
 		91EFC56C2BDF68520098D265 /* Recording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recording.swift; sourceTree = "<group>"; };
-		BA9A32C02F80000000000001 /* OggOpusWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OggOpusWriter.swift; sourceTree = "<group>"; };
 		91EFC56E2BE003290098D265 /* RecordingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingManager.swift; sourceTree = "<group>"; };
 		91EFC5702BE0BAD50098D265 /* RecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingView.swift; sourceTree = "<group>"; };
 		BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPipeline.swift; sourceTree = "<group>"; };
@@ -126,6 +126,8 @@
 		BA9A32A82F70000000000009 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		BA9A32A92F7000000000000A /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		BA9A32B02F80000000000001 /* DeviceStatusHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceStatusHeader.swift; sourceTree = "<group>"; };
+		BA9A32C02F80000000000001 /* OggOpusWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OggOpusWriter.swift; sourceTree = "<group>"; };
+		BA9A32D02F90000000000001 /* ChunkAssembler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChunkAssembler.swift; sourceTree = "<group>"; };
 		BAA100042F80000000000001 /* RecordingObservabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingObservabilityTests.swift; sourceTree = "<group>"; };
 		BAA100062F80000000000002 /* RecordingFact.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingFact.swift; sourceTree = "<group>"; };
 		BAA100082F80000000000002 /* RecordingProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingProjection.swift; sourceTree = "<group>"; };
@@ -274,6 +276,7 @@
 				BA9A32B02F80000000000001 /* DeviceStatusHeader.swift */,
 				917C2B252C53DEA30030C51F /* EditUserDeviceView.swift */,
 				91C590592C353C1F00721380 /* README.md */,
+				BA9A32D02F90000000000001 /* ChunkAssembler.swift */,
 				BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */,
 				BA9A32922F5DE57C00000001 /* StorageSyncManager.swift */,
 				BAA1000E2F80000000000003 /* StorageSyncManager+Internals.swift */,
@@ -525,6 +528,7 @@
 				BAA1000B2F80000000000003 /* StorageSyncCore.swift in Sources */,
 				BAA1000D2F80000000000003 /* StorageSyncManager+Internals.swift in Sources */,
 				BA9A32C02F80000000000002 /* OggOpusWriter.swift in Sources */,
+				BA9A32D02F90000000000002 /* ChunkAssembler.swift in Sources */,
 				91EFC5652BDCFB8C0098D265 /* WearableDevice.swift in Sources */,
 				9157F0322C3838F300F4A5C6 /* ConfigurationRepository.swift in Sources */,
 				91EFC5532BDCEFBB0098D265 /* NoliApp.swift in Sources */,
