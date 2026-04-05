@@ -2,41 +2,40 @@
 
 ## 基本方針
 
-3 つの収束条件で設計する。命令的な「アップロード」ではなく、ローカルとサーバーの状態が宣言的に収束する。
+3 つの収束条件で設計する。命令的な「アップロード」ではなく、状態が宣言的に収束する。
 
 ### 収束条件
 
-1. **Recording 同期**: ローカルに存在するすべての Recording は、サーバーの DB にも存在する
-2. **Transcription 生成**: サーバー内のすべての Recording に対して、テキスト表現 (Transcription) が存在する
-3. **Transcription 表示**: iOS は サーバーの Transcription をクエリし、UI に表示する
+1. **Recording 同期**: ローカルに存在するすべての Recording が、サーバーの DB にも存在する状態
+2. **Transcription 生成**: サーバー内のすべての Recording に対して、テキスト表現が存在する状態
+3. **Transcription 表示**: iOS がサーバーの Transcription をクエリし、UI に表示する状態
 
 ```
 iOS (local)                    Server (PostgreSQL)
-┌──────────────┐    sync     ┌──────────────┐    derive    ┌──────────────┐
-│  Recordings  │ ──────────→ │  recordings  │ ──────────→ │ transcripts  │
-│  (.opus)     │  converge   │  (audio ref) │  converge   │ (text + ts)  │
-└──────────────┘             └──────────────┘             └──────────────┘
-                                                                │
-iOS (UI)                                                        │
-┌──────────────┐                                                │
-│  Timeline    │ ←───────────── query ─────────────────────────┘
+┌──────────────┐    PUT      ┌──────────────┐   Deepgram   ┌──────────────┐
+│  Recordings  │ ──────────→ │  recordings  │ ──────────→  │ transcripts  │
+│  (.opus)     │  idempotent │  (audio ref) │  converge    │ (text + ts)  │
+└──────────────┘             └──────────────┘              └──────────────┘
+                                                                 │
+iOS (UI)                                                         │
+┌──────────────┐                                                 │
+│  Timeline    │ ←───────────── GET /api/transcripts ───────────┘
 └──────────────┘
 ```
 
-## 検証済みの事実 (2026-04-05)
+## 設計根拠 (experiment-log.md 参照)
 
-| 事実 | 根拠 |
-|------|------|
-| Omi BLE → iOS の Recording .opus ファイルは valid | `Recording_20260405_110404.opus` を再生して音声確認済み |
-| Deepgram nova-3 は Ogg/Opus (8kHz) を正しく transcribe する | macOS TTS → Opus → Deepgram で日本語 confidence 0.997 |
-| Opus は stateful codec。途中のフレームを新しい Ogg ストリームに入れるとノイズになる | ChunkAssembler で再 mux した .opus はノイズ、Recording パスの .opus は正常 |
-| BLE は頻繁に切断する（数秒〜数十秒ごと）。切断ごとに Recording segment が close される | iOS ログで確認 |
+| 制約 | 根拠 | 設計への影響 |
+|------|------|-------------|
+| Recording .opus は valid (F1) | Experiment 6.3 | そのままサーバーに送れる。変換不要 |
+| Deepgram は Ogg/Opus 8kHz を食える (F2) | Experiment 6.1 | サーバーでの format 変換不要 |
+| Opus は stateful (F3) | Experiment 6.3-6.4 | chunk 再 mux は不可。Recording 単位が自然な境界 |
+| BLE 切断ごとに segment が close (F4, F5) | Experiment 6.3 | Recording segment = 同期単位 |
+| Server パイプラインは動作済み (F6, F7) | Experiment 6.2 | スキーマ名の変更のみ |
 
 ## データモデル
 
-### iOS (SwiftData)
-
-既存の `Recording` モデルをそのまま使う。追加フィールドなし。
+### iOS (SwiftData) — 変更なし
 
 ```
 Recording
@@ -50,21 +49,20 @@ Recording
 ### Server (PostgreSQL)
 
 ```sql
-CREATE TABLE recordings (
-    id UUID PRIMARY KEY,          -- iOS の Recording.id と同一
+CREATE TABLE IF NOT EXISTS recordings (
+    id UUID PRIMARY KEY,
     session_id UUID NOT NULL,
     filename TEXT NOT NULL,
     start_ts TIMESTAMPTZ NOT NULL,
     end_ts TIMESTAMPTZ NOT NULL,
     duration FLOAT NOT NULL,
     sample_rate INT NOT NULL,
-    audio_path TEXT NOT NULL,      -- ディスク上の .opus パス
-    status TEXT NOT NULL DEFAULT 'pending',  -- pending → transcribed | error
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    UNIQUE(id)
+    audio_path TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE TABLE transcripts (
+CREATE TABLE IF NOT EXISTS transcripts (
     id UUID PRIMARY KEY,
     recording_id UUID REFERENCES recordings(id),
     session_id UUID NOT NULL,
@@ -76,12 +74,13 @@ CREATE TABLE transcripts (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_transcripts_session_time ON transcripts(session_id, start_ts);
+CREATE INDEX IF NOT EXISTS idx_transcripts_session_time
+    ON transcripts(session_id, start_ts);
 ```
 
-変更点:
-- `chunks` → `recordings`: iOS の Recording と 1:1 対応。chunk という中間概念を排除
-- `segments` → `transcripts`: Recording から派生したテキスト表現
+旧スキーマからの変更:
+- `chunks` → `recordings`: iOS の Recording と 1:1。chunk という中間概念を排除
+- `segments` → `transcripts`: 名前を揃える
 
 ## HTTP コントラクト
 
@@ -92,26 +91,28 @@ PUT /api/recordings/{id}
 Content-Type: audio/ogg
 X-Session-ID: {uuid}
 X-Filename: {string}
-X-Start-Ts: {iso8601}
+X-Start-Ts: {iso8601 fractional seconds}
 X-End-Ts: {iso8601}
-X-Duration: {float}
+X-Duration: {float seconds}
 X-Sample-Rate: {int}
 Body: raw Ogg/Opus bytes
 
-→ 200 OK {"status": "pending"}     -- 新規作成
-→ 200 OK {"status": "transcribed"} -- 既に存在 (冪等)
+→ 200 OK {"id": "uuid", "status": "pending"}       新規作成、STT をバックグラウンドで開始
+→ 200 OK {"id": "uuid", "status": "transcribed"}   既に存在し処理済み（冪等）
+→ 200 OK {"id": "uuid", "status": "error"}         既に存在し処理失敗
 ```
 
-PUT + Recording ID で冪等。何度送っても同じ結果。
+PUT + Recording.id でべき等。iOS は何度でも同じ Recording を送れる。
 
-### 収束条件 2: Transcription 生成 (サーバー内部)
+### 収束条件 2: Transcription 生成（サーバー内部）
 
-PUT を受けた後、BackgroundTask で:
-1. .opus をディスクに保存
-2. Deepgram pre-recorded API に送信
-3. 相対タイムスタンプ → 絶対タイムスタンプ変換
-4. transcripts テーブルに INSERT
-5. recordings.status = 'transcribed'
+PUT 受信後、BackgroundTask で:
+1. .opus をディスクに保存 (`data/recordings/{session_id}/{recording_id}.opus`)
+2. Deepgram pre-recorded API (`nova-3`, `language=ja`, `diarize=true`)
+3. 相対タイムスタンプ → 絶対タイムスタンプ変換: `recording.start_ts + word.start`
+4. `INSERT INTO transcripts` (バッチ)
+5. `UPDATE recordings SET status = 'transcribed'`
+6. エラー時: `status = 'error'`、ログ出力
 
 ### 収束条件 3: Transcription クエリ
 
@@ -135,45 +136,46 @@ GET /api/transcripts?session_id={uuid}&after={iso8601}
 }
 ```
 
+`after` パラメータでカーソルベースのインクリメンタル取得。
+
 ## iOS 実装
 
 ### RecordingSyncService
 
-Recording segment が close されるたびに、その Recording を PUT する。
+ChunkUploadService を置き換える。セマンティクスの変更:
+- 旧: 「チャンクをアップロードする」（命令的）
+- 新: 「Recording をサーバーに存在させる」（収束的）
+
+Recording segment が close されるたびに enqueue。PUT はべき等なので、
+アプリ再起動時に未同期の Recording を再送しても安全。
 
 ```swift
-// RecordingManager.closeSegment() の最後で:
-syncService.enqueue(recording, sessionID: activeSessionID)
+// RecordingManager.closeSegment() 内:
+recordingSyncService?.sync(recording, sessionID: activeSessionID)
 ```
 
-SyncService は:
-- 未同期の Recording をキューに保持
-- サーバー URL が設定されていれば PUT を試行
-- 失敗時はリトライ（既存の ChunkUploadService のロジックをそのまま流用）
-- PUT は冪等なので、同じ Recording を何度送っても安全
+### TranscriptionService — 変更なし
 
-### TranscriptionService (既存)
+5 秒ポーリングで `GET /api/transcripts?session_id=...&after=...`。
 
-変更なし。5 秒ポーリングで `GET /api/transcripts?session_id=...&after=...` を叩く。
+### TranscriptionTimelineView — 変更なし
 
-### TranscriptionTimelineView (既存)
+## 排除するもの
 
-変更なし。
-
-## 何が変わるか
-
-| Before (chunk パイプライン) | After (Recording 同期) |
-|---|---|
-| BLE Opus → ChunkAssembler → re-encode → 別ファイル → upload | Recording .opus をそのまま PUT |
-| ChunkAssembler が Opus の stateful 問題に直面 | 問題自体が消滅 |
-| chunk という中間概念が存在 | Recording が唯一のエンティティ |
-| chunk index で順序管理 | Recording.id + timestamp で自然に順序 |
-| 60 秒固定チャンク | BLE segment 長（自然な区切り） |
+| 排除 | 理由 |
+|------|------|
+| ChunkAssembler | Recording が同期単位。chunk という中間概念は不要 |
+| OpusTranscoder / re-encode | Recording .opus がそのまま valid。変換不要 (F1, F3) |
+| OggOpusWriter のチャンク生成 | 同上 |
+| chunk_index による順序管理 | Recording.id + timestamp で自然に順序付く |
+| 60 秒固定分割 | BLE segment 長が自然な区切り (F4, F5) |
 
 ## 実装順序
 
-1. サーバー: スキーマ変更 (chunks → recordings, segments → transcripts)
-2. サーバー: `PUT /api/recordings/{id}` エンドポイント追加
-3. iOS: ChunkUploadService → RecordingSyncService にリネーム/簡素化
-4. iOS: RecordingManager.closeSegment() から sync 呼び出し
-5. テスト: 実機で Omi → 録音 → BLE 切断 → PUT → Deepgram → GET → 表示
+1. **Server**: スキーマ変更 (`sql/001_init.sql`: chunks→recordings, segments→transcripts)
+2. **Server**: `PUT /api/recordings/{id}` エンドポイント、既存ルートのリネーム
+3. **Server**: テスト更新
+4. **iOS**: ChunkUploadService → RecordingSyncService (PUT、Recording ベース)
+5. **iOS**: RecordingManager.closeSegment() → sync 呼び出し
+6. **iOS**: ChunkAssembler 削除
+7. **検証**: 実機 Omi → 録音 → BLE 切断 → PUT → Deepgram → GET → Timeline 表示
