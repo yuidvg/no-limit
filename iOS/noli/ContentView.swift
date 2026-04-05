@@ -18,6 +18,7 @@ struct ContentView: View {
     @StateObject var recordingManager = RecordingManager()
     @StateObject var storageSyncManager = StorageSyncManager()
     @StateObject var chunkUploadService = ChunkUploadService()
+    @StateObject var transcriptionService = TranscriptionService()
     @StateObject var bleManager = BLEManager(deviceRegistry: WearableDeviceRegistry.shared)
 
     @State var selectedDevice: UserDevice?
@@ -59,6 +60,11 @@ struct ContentView: View {
                         bleManager: bleManager
                     )
                 }
+                // Live transcription timeline
+                if recordingManager.isSessionActive {
+                    TranscriptionTimelineView(transcriptionService: transcriptionService)
+                        .frame(maxHeight: 240)
+                }
                 Spacer()
                 RecordingsListView(recordingManager: recordingManager)
             }
@@ -80,6 +86,7 @@ struct ContentView: View {
         .padding(10)
         .sheet(isPresented: $isShowingSettings, onDismiss: {
             checkSelectedDeviceFromConfiguration()
+            configureServerURL()
         }, content: {
             SettingsView(bleManager: bleManager, isShowingSettings: $isShowingSettings)
         })
@@ -132,9 +139,9 @@ struct ContentView: View {
             log.info("[App] scenePhase → \(String(describing: scenePhase))")
             FileLogger.shared.log("scenePhase → \(scenePhase)", category: "App")
             scenePhase == .active
-                ? chunkUploadService.drainQueue()
+                ? { chunkUploadService.drainQueue(); transcriptionService.resume() }()
                 : scenePhase == .background
-                    ? chunkUploadService.pause()
+                    ? { chunkUploadService.pause(); transcriptionService.pause() }()
                     : ()
         }
         .onAppear {
@@ -145,6 +152,11 @@ struct ContentView: View {
             storageSyncManager.observationProvider = recordingManager
             configureServerURL()
             checkSelectedDeviceFromConfiguration()
+            _ = recordingManager.activeSessionID.map { transcriptionService.startPolling(sessionID: $0) }
+        }
+        .onChange(of: recordingManager.activeSessionID) { _, newID in
+            newID.map { transcriptionService.startPolling(sessionID: $0) }
+                ?? transcriptionService.stopPolling()
         }
     }
 
@@ -171,7 +183,9 @@ struct ContentView: View {
 
     private func configureServerURL() {
         let serverName = (try? getOrCreateConfiguration(modelContext: modelContext))?.serverName
-        chunkUploadService.serverBaseURL = serverName.flatMap(URL.init(string:))
+        let url = serverName.flatMap(URL.init(string:))
+        chunkUploadService.serverBaseURL = url
+        transcriptionService.serverBaseURL = url
     }
 
     private func selectDevice(_ newDevice: UserDevice) {

@@ -38,8 +38,8 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     /// Upload service — receives completed chunks for server upload.
     weak var chunkUploadService: ChunkUploadService?
 
-    /// Chunk assembler — accumulates 60s of Opus frames for upload.
-    private var chunkAssembler: ChunkAssembler?
+    /// Segment index for chunk upload ordering within a session.
+    private var segmentIndex = 0
 
     private var pipelineObserver: AnyCancellable?
     private var observationObserver: AnyCancellable?
@@ -216,24 +216,11 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
         log.info("[Rec] new segment: \(seg)")
         FileLogger.shared.log("new segment: \(seg)", category: "Rec")
 
-        // Chunk assembler for streaming upload (Opus only)
-        let sampleRate = UInt32(codecType.sampleRate)
-        let assembler: ChunkAssembler? = codecType.isOpus
-            ? ChunkAssembler(sessionID: obs.sessionID, sampleRate: sampleRate)
-            : nil
-        assembler?.onChunkReady = { [weak self] chunk in
-            DispatchQueue.main.async {
-                self?.chunkUploadService?.enqueue(chunk, sampleRate: sampleRate)
-            }
-        }
-        chunkAssembler = assembler
-
         guard let newPipeline = RecordingPipeline(
             source: bleManager.valueChanges,
             audioUUID: Friend.audioCharacteristicUUID,
             recording: recording,
             codecType: codecType,
-            chunkAssembler: assembler,
             onChunkCaptured: makeChunkHandler(obs),
             onPacketGapObserved: makeGapHandler(obs)
         ) else { return }
@@ -249,10 +236,6 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     /// Close the current WAV segment and save to SwiftData.
     /// Does NOT end the session or clear the observation.
     private func closeSegment(modelContext: ModelContext) {
-        // Flush any remaining chunk frames before closing
-        chunkAssembler?.flushRemaining(endDate: Date())
-        chunkAssembler = nil
-
         let exportSummary = pipeline.flatMap { $0.end() }
         pipeline = nil
         pipelineObserver = nil
@@ -268,11 +251,37 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
             )
         }
 
+        // Upload the closed recording file as a chunk (no re-encode needed)
+        uploadRecordingAsChunk()
+
         observation.map { obs in
             currentRecording?.applyProjectionSummary(obs.latestSnapshot)
         }
         currentRecording.map { add(modelContext: modelContext, recording: $0) }
         currentRecording = nil
+    }
+
+    private func uploadRecordingAsChunk() {
+        guard let recording = currentRecording,
+              let sid = activeSessionID,
+              let duration = recording.storedDuration,
+              duration > 0
+        else { return }
+
+        let sampleRate = UInt32(friend?.codec?.sampleRate ?? 8000)
+        let chunk = ChunkFile(
+            sessionID: sid,
+            index: segmentIndex,
+            startDate: recording.timestamp,
+            endDate: recording.timestamp.addingTimeInterval(duration),
+            fileURL: recording.fileURL,
+            frameCount: Int(duration * 50), // ~50 fps
+            duration: duration
+        )
+        segmentIndex += 1
+
+        log.info("[Rec] uploading segment \(recording.filename) (\(duration)s)")
+        chunkUploadService?.enqueue(chunk, sampleRate: sampleRate)
     }
 
     private func makeChunkHandler(

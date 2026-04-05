@@ -1,0 +1,23 @@
+version: "0.5"
+
+processes:
+  postgres:
+    command: |
+      if ! pg_isready -p 5432 -h /tmp -q 2>/dev/null; then
+        pg_ctl start -D $PGDATA -l $PGDATA/log -o "-p 5432 -k /tmp" -w
+      fi
+      createdb noli 2>/dev/null || true
+      tail -f $PGDATA/log
+    readiness_probe:
+      exec:
+        command: pg_isready -p 5432 -h /tmp
+      initial_delay_seconds: 1
+      period_seconds: 2
+    shutdown:
+      command: pg_ctl stop -D $PGDATA -m fast
+
+  server:
+    command: uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+    depends_on:
+      postgres:
+        condition: process_healthy

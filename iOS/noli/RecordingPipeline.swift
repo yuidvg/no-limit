@@ -141,7 +141,6 @@ final class RecordingPipeline: ObservableObject {
         audioUUID: CBUUID,
         recording: Recording,
         codecType: Friend.FriendCodec,
-        chunkAssembler: ChunkAssembler? = nil,
         onChunkCaptured: ((RecordingChunkMetrics, Date) -> Void)? = nil,
         onPacketGapObserved: ((PacketGapObservation, Date) -> Void)? = nil
     ) {
@@ -195,8 +194,6 @@ final class RecordingPipeline: ObservableObject {
                     self?.recording
                         .append(packets: frames)
                         .map { onChunkCaptured?($0, now) }
-                    // Fork raw Opus frames to chunk assembler for upload
-                    chunkAssembler?.appendFrames(frames.map(\.packetData), receivedAt: now)
                 }
             )
 
