@@ -10,6 +10,7 @@ import SwiftUI
 
 struct RecordingsListView: View {
     @ObservedObject var recordingManager: RecordingManager
+    @ObservedObject var syncService: RecordingSyncService
 
     @Query(sort: \Recording.timestamp) var recordings: [Recording]
     @Environment(\.modelContext) var modelContext
@@ -18,9 +19,12 @@ struct RecordingsListView: View {
         List {
             ForEach(recordings) { recording in
                 NavigationLink(value: recording) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(recording.name)
-                        RecordingListSubtitle(recording: recording)
+                    HStack(spacing: 8) {
+                        SyncStatusIcon(status: syncService.syncStatus(for: recording))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(recording.name)
+                            RecordingListSubtitle(recording: recording)
+                        }
                     }
                 }
             }
@@ -36,6 +40,32 @@ struct RecordingsListView: View {
             let recording = recordings[index]
             recordingManager.removeRecording(modelContext: modelContext, recording: recording)
         }
+    }
+}
+
+// MARK: - Sync Status Icon (Dropbox style)
+
+private struct SyncStatusIcon: View {
+    let status: RecordingSyncService.SyncStatus
+
+    var body: some View {
+        Group {
+            switch status {
+            case .synced:
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            case .syncing:
+                ProgressView()
+                    .controlSize(.mini)
+            case .unsynced:
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .foregroundStyle(.orange)
+            case .recording:
+                Image(systemName: "record.circle")
+                    .foregroundStyle(.red)
+            }
+        }
+        .frame(width: 20)
     }
 }
 
@@ -71,5 +101,8 @@ private struct RecordingListSubtitle: View {
 }
 
 #Preview {
-    RecordingsListView(recordingManager: RecordingManager())
+    RecordingsListView(
+        recordingManager: RecordingManager(),
+        syncService: RecordingSyncService()
+    )
 }

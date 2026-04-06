@@ -35,9 +35,6 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     /// BLEManager reference — needed to wire pipeline to valueChanges.
     weak var bleManager: BLEManager?
 
-    /// Sync service — converges local recordings to the server.
-    weak var recordingSyncService: RecordingSyncService?
-
     private var pipelineObserver: AnyCancellable?
     private var observationObserver: AnyCancellable?
     private var codecObserver: AnyCancellable?
@@ -248,18 +245,19 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
             )
         }
 
-        // Converge: ensure the closed recording exists on the server
-        currentRecording.flatMap { recording in
-            activeSessionID.map { sid in
-                let sampleRate = UInt32(friend?.codec?.sampleRate ?? 8000)
-                recordingSyncService?.sync(recording, sessionID: sid, sampleRate: sampleRate)
-            }
-        }
-
         observation.map { obs in
             currentRecording?.applyProjectionSummary(obs.latestSnapshot)
         }
-        currentRecording.map { add(modelContext: modelContext, recording: $0) }
+
+        // Drop empty recordings (0 duration = BLE disconnected before any audio)
+        if let recording = currentRecording {
+            if (recording.storedDuration ?? 0) > 0 {
+                add(modelContext: modelContext, recording: recording)
+            } else {
+                try? FileManager.default.removeItem(at: recording.fileURL)
+                log.info("[Rec] dropped empty segment: \(recording.filename)")
+            }
+        }
         currentRecording = nil
     }
 

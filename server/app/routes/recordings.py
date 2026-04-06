@@ -8,7 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Header, Request
 
 from app import db, storage
 from app.models import RecordingAccepted
-from app.stt import transcribe_chunk, words_to_absolute_timestamps
+from app.stt import transcribe_recording, words_to_absolute_timestamps
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -25,7 +25,7 @@ async def _process_recording(
             None, storage.read_recording, session_id, recording_id
         )
         words = await asyncio.get_event_loop().run_in_executor(
-            None, transcribe_chunk, audio_bytes
+            None, transcribe_recording, audio_bytes
         )
         abs_words = words_to_absolute_timestamps(words, recording_start)
         rows = [

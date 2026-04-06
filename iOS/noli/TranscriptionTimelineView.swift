@@ -108,7 +108,7 @@ private func speakerLabel(_ raw: String) -> String {
 
 private let timestampFormatter: DateFormatter = {
     let formatter = DateFormatter()
-    formatter.dateFormat = "HH:mm:ss"
+    formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
     return formatter
 }()
 

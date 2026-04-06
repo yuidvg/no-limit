@@ -10,7 +10,7 @@ import Foundation
 
 struct TranscriptSegment: Codable, Identifiable, Sendable, Equatable {
     let id: UUID
-    let chunkId: UUID
+    let recordingId: UUID
     let sessionId: UUID
     let speaker: String?
     let text: String
@@ -20,7 +20,7 @@ struct TranscriptSegment: Codable, Identifiable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id
-        case chunkId = "chunk_id"
+        case recordingId = "recording_id"
         case sessionId = "session_id"
         case speaker
         case text
@@ -31,6 +31,6 @@ struct TranscriptSegment: Codable, Identifiable, Sendable, Equatable {
 }
 
 struct TranscriptsResponse: Codable, Sendable {
-    let segments: [TranscriptSegment]
+    let transcripts: [TranscriptSegment]
     let hasMore: Bool
 }

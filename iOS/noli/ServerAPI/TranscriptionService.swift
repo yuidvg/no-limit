@@ -150,10 +150,10 @@ final class TranscriptionService: ObservableObject {
             return
         }
 
-        guard !decoded.segments.isEmpty else { return }
+        guard !decoded.transcripts.isEmpty else { return }
 
         let existingIDs = Set(segments.map { $0.id })
-        let newSegments = decoded.segments.filter { !existingIDs.contains($0.id) }
+        let newSegments = decoded.transcripts.filter { !existingIDs.contains($0.id) }
 
         guard !newSegments.isEmpty else { return }
 

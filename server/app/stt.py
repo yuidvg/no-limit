@@ -55,7 +55,7 @@ def _transcribe_sync(audio_bytes: bytes) -> list[WordSegment]:
     ]
 
 
-def transcribe_chunk(audio_bytes: bytes) -> list[WordSegment]:
+def transcribe_recording(audio_bytes: bytes) -> list[WordSegment]:
     """Transcribe with retry (up to stt_max_retries)."""
     last_err: Exception | None = None
     for attempt in range(1 + settings.stt_max_retries):
@@ -70,14 +70,14 @@ def transcribe_chunk(audio_bytes: bytes) -> list[WordSegment]:
 
 def words_to_absolute_timestamps(
     words: list[WordSegment],
-    chunk_start: datetime,
+    recording_start: datetime,
 ) -> list[dict]:
     """Convert relative word timestamps to absolute datetimes."""
     return [
         {
             "word": w.word,
-            "start_ts": chunk_start + timedelta(seconds=w.start),
-            "end_ts": chunk_start + timedelta(seconds=w.end),
+            "start_ts": recording_start + timedelta(seconds=w.start),
+            "end_ts": recording_start + timedelta(seconds=w.end),
             "confidence": w.confidence,
             "speaker": f"SPEAKER_{w.speaker:02d}" if w.speaker is not None else None,
         }

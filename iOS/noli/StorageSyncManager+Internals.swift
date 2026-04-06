@@ -136,13 +136,20 @@ extension StorageSyncManager {
                     appendChunkCapturedFact(metrics, at: Date())
                 }
             case .sendHeartbeat:
-                characteristicUUID.map { uuid in
-                    bleManager?.writeValue(
-                        data: StorageCommand.build(command: StorageCommand.heartbeat),
-                        forCharacteristic: uuid
-                    )
+                // Throttle: delay heartbeat to yield BLE bandwidth to live audio.
+                // Firmware pauses at 100 packets without heartbeat, so this
+                // creates a burst-pause cycle that prevents supervision timeout.
+                let bytes = acc.receivedBytes
+                let frames = acc.frameCount
+                log.debug("[SDSync] Heartbeat at \(bytes) bytes, \(frames) frames (delayed 200ms)")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                    self?.characteristicUUID.map { uuid in
+                        self?.bleManager?.writeValue(
+                            data: StorageCommand.build(command: StorageCommand.heartbeat),
+                            forCharacteristic: uuid
+                        )
+                    }
                 }
-                log.debug("[SDSync] Heartbeat at \(acc.receivedBytes) bytes, \(acc.frameCount) frames")
             case .transferComplete:
                 let elapsed = Date().timeIntervalSince(syncStartedAt)
                 let rate = elapsed > 0 ? Double(acc.receivedBytes) / elapsed / 1024.0 : 0

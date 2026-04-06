@@ -7,24 +7,22 @@
 ```
 Loop A: Omi → iOS          Loop B: iOS → Server         Loop C: Server internal
  BLE audio                   Dropbox-like syncer           Deepgram STT
- → .opus files               → PUT unsynced files          → text representation
- (BLE lifecycle)             (independent timer)           (on new recording)
+ → packets (events)          → PUT completed files         → text representation
+ → .opus files (projection)  (independent timer)           (on new recording)
+ (connection lifecycle)
 ```
 
 ### 収束条件
 
-1. **Omi → iOS**: BLE 音声が Recording .opus ファイルとしてディスクに存在する状態
-2. **iOS → Server**: ディスク上のすべての Recording がサーバーの DB にも存在する状態
+1. **Omi → iOS**: BLE 音声パケットが Recording .opus ファイルとしてディスクに存在する状態
+2. **iOS → Server**: 完成したすべての Recording がサーバーの DB にも存在する状態
 3. **Server → Transcripts**: サーバー内のすべての Recording にテキスト表現が存在する状態
 
 ### 疎結合の原則
 
-Loop A と Loop B は **完全に独立したサイクル**。
-
-- Loop A は BLE lifecycle で動く（接続/切断で segment が open/close）
-- Loop B は Loop A を知らない。Recording のリストだけ見る
-- Loop B のトリガー: 周期タイマー、foreground 復帰、手動 refresh
-- Dropbox syncer と同じ: ファイルが現れたら同期する
+- Loop A は BLE connection lifecycle で動く
+- Loop B は Loop A を知らない。完成した Recording ファイルだけ見る
+- Loop C は Loop B を知らない。DB の recordings テーブルだけ見る
 
 ## 設計根拠 (experiment-log.md 参照)
 
@@ -32,167 +30,105 @@ Loop A と Loop B は **完全に独立したサイクル**。
 |------|------|-------------|
 | Recording .opus は valid (F1) | Experiment 6.3 | そのままサーバーに送れる。変換不要 |
 | Deepgram は Ogg/Opus 8kHz を食える (F2) | Experiment 6.1 | サーバーでの format 変換不要 |
-| Opus は stateful (F3) | Experiment 6.3-6.4 | Recording 境界 = BLE 切断。途中で切れない |
-| BLE 切断ごとに segment が close (F4, F5) | Experiment 6.3 | Recording .opus は close 済みファイルのみ sync 対象 |
-| Server パイプラインは動作済み (F6, F7) | Experiment 6.2 | スキーマ名の変更のみ |
+| Opus は stateful (F3) | Experiment 6.3-6.4 | Connection 境界 = ファイル境界 |
+| BLE 切断ごとに Connection が切れる (F4, F5) | Experiment 6.3 | Connection = パケット蓄積単位 |
+| Ogg/Opus はフレーム間ギャップを表現できない (F9) | Ogg spec | Connection 間のギャップはファイル間ギャップとして自然に保存 |
+| SD sync + live audio 並走で BLE supervision timeout (F10) | Experiment 6.6 | heartbeat throttling で緩和 |
+
+## Loop A: Event Sourcing による Recording 生成
+
+### パケットは events、ファイルは projection
+
+Recording ファイルは BLE パケット列からの **projection**。パケット (events) が 0 個なら projection は生成されない。
+
+```
+Connection start → パケット蓄積 (メモリ内 events)
+                   ...パケット受信中...
+Connection end   → パケット > 0 ? ファイル化 (projection) : 何もしない
+
+次の Connection → 新しいパケット蓄積開始
+```
+
+### なぜ Connection 境界 = ファイル境界か
+
+1. **Opus は stateful**: 新しい Connection ではエンコーダ状態がリセットされる。ファイルの先頭からデコーダが状態を構築できる
+2. **ギャップの保存**: Connection 間のギャップ (BLE 切断中) はファイル間の時間差として自然に表現される。1 ファイルに詰めるとギャップが圧縮されてタイムスタンプがずれる
+3. **SD sync との共存**: BLE 切断中は SD sync が過去の音声を転送中。その音声は別ファイル (SD sync recording) として timeline に並ぶ
+
+### 0 秒ファイルが生まれない理由
+
+現状: Connection start でファイルを open → BLE 即切断 → 空ファイル
+
+提案: Connection end でパケットがあれば初めてファイル作成。パケット 0 = ファイルなし。
+
+### ファイル名
+
+```
+20260406T170419+0900-stream.opus    ← BLE live recording
+20260406T170430+0900-sd.opus        ← SD sync recording
+```
+
+ISO 8601 タイムスタンプ + ソース種別。
 
 ## データモデル
 
-### 不変性の原則
-
-Recording モデルは **immutable**。sync 状態を Recording に混ぜない。
-
-sync 状態の source of truth は **サーバー**。ローカルには「既に synced であることが確認された Recording ID の集合」をキャッシュとして持つ。
+### iOS (SwiftData) — Recording は immutable
 
 ```
-Recording (SwiftData, immutable)
+Recording
   id: UUID
-  filename: String          -- "Recording_20260405_105255.opus"
-  timestamp: Date           -- segment 開始時刻
-  storedDuration: Double?   -- segment 長さ (秒)。nil = open 中
-  fileURL: URL              -- Documents/{filename}
-
-Synced IDs (UserDefaults, cache)
-  Set<UUID>                 -- サーバーに存在確認済みの Recording ID
+  filename: String            -- "20260406T170419+0900-stream.opus"
+  timestamp: Date             -- 最初のパケット受信時刻
+  storedDuration: Double?     -- nil = 未完成, > 0 = 完成済み
+  fileURL: URL                -- Documents/{filename}
 ```
 
-sync 対象の述語:
-```swift
-// close 済み (duration != nil) かつ synced 集合にない
-let unsynced = allRecordings.filter { $0.storedDuration != nil && !syncedIDs.contains($0.id) }
-```
+sync 状態は別集合 (syncedIDs: Set<UUID> in UserDefaults)。
 
-Recording は生まれたら変わらない。synced という事実は別の集合で管理。
-
-### Server (PostgreSQL)
+### Server (PostgreSQL) — 変更なし
 
 ```sql
-CREATE TABLE IF NOT EXISTS recordings (
-    id UUID PRIMARY KEY,
-    session_id UUID NOT NULL,
-    filename TEXT NOT NULL,
-    start_ts TIMESTAMPTZ NOT NULL,
-    end_ts TIMESTAMPTZ NOT NULL,
-    duration FLOAT NOT NULL,
-    sample_rate INT NOT NULL,
-    audio_path TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
-    created_at TIMESTAMPTZ DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS transcripts (
-    id UUID PRIMARY KEY,
-    recording_id UUID REFERENCES recordings(id),
-    session_id UUID NOT NULL,
-    speaker TEXT,
-    text TEXT NOT NULL,
-    start_ts TIMESTAMPTZ NOT NULL,
-    end_ts TIMESTAMPTZ NOT NULL,
-    confidence FLOAT,
-    created_at TIMESTAMPTZ DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_transcripts_session_time
-    ON transcripts(session_id, start_ts);
+recordings (id, session_id, filename, start_ts, end_ts, duration, ...)
+transcripts (id, recording_id, session_id, speaker, text, start_ts, end_ts, ...)
 ```
 
-## Loop B: iOS → Server 同期 (RecordingSyncService)
+## Loop B: Dropbox-like Sync — 変更なし
 
-### セマンティクス
+10 秒タイマーで `storedDuration != nil && !syncedIDs.contains(id)` の Recording を PUT。
 
-Dropbox syncer。周期的にスキャンし、未同期の Recording を PUT する。
+## Loop C: Server → Transcripts — 変更なし
 
-```
-every 10 seconds:
-  allRecordings = SwiftData query
-  syncedIDs = UserDefaults cache
-  unsynced = allRecordings.filter { duration != nil && !syncedIDs.contains(id) }
-  for each unsynced:
-    PUT /api/recordings/{id}
-    if 200: syncedIDs.insert(id)
-```
+PUT 受信 → Deepgram → transcripts INSERT。
 
-### RecordingManager との結合度
+### Deepgram 結果の粒度
 
-**ゼロ。** RecordingManager は RecordingSyncService を知らない。
-RecordingSyncService は SwiftData の Recording を読むだけ。
-結合点は SwiftData のみ（read-only）。
+現状: word-level (日本語だと 1 文字ずつ)。
+改善: Deepgram `utterances` を使い、発話単位でまとめて INSERT。
 
-### open 中の Recording を除外する方法
+## SD Sync の throttling
 
-Recording pipeline が open 中のファイルは `storedDuration == nil`。
-close 時に `storedDuration` が設定される。
-したがって `storedDuration != nil` が「完成した Recording」の述語。
-PUT は冪等なので、同じ Recording を再送しても安全（syncedIDs キャッシュが消えた場合のリカバリ）。
+heartbeat 送信を 200ms 遅延させることで、live audio と SD sync の BLE 帯域共有を緩和。
+ファームウェア変更不要。
 
-## HTTP コントラクト
+## Timeline View
 
-### PUT /api/recordings/{id}
+全 Recording (stream + SD sync) を時系列順に表示:
 
 ```
-PUT /api/recordings/{id}
-Content-Type: audio/ogg
-X-Session-ID: {uuid}
-X-Filename: {string}
-X-Start-Ts: {iso8601 fractional seconds}
-X-End-Ts: {iso8601}
-X-Duration: {float seconds}
-X-Sample-Rate: {int}
-Body: raw Ogg/Opus bytes
-
-→ 200 OK {"id": "uuid", "status": "pending"}       新規作成
-→ 200 OK {"id": "uuid", "status": "transcribed"}   既に存在し処理済み
-→ 200 OK {"id": "uuid", "status": "error"}         既に存在し処理失敗
+2026-04-06 17:04:19  stream  2m30s  ● synced
+2026-04-06 17:04:30  sd      5m00s  ↑ syncing
+2026-04-06 17:07:37  stream  0m42s  ○ unsynced
+2026-04-06 17:08:22  stream  0m27s  … recording
 ```
 
-### GET /api/transcripts
-
-```
-GET /api/transcripts?session_id={uuid}&after={iso8601}
-
-→ 200 {
-    "transcripts": [...],
-    "hasMore": false
-}
-```
-
-## Loop C: Server → Transcripts (サーバー内部)
-
-PUT 受信後、BackgroundTask で:
-1. .opus をディスクに保存
-2. Deepgram pre-recorded API (nova-3, language=ja, diarize=true)
-3. 相対タイムスタンプ → 絶対タイムスタンプ変換
-4. INSERT INTO transcripts (バッチ)
-5. UPDATE recordings SET status = 'transcribed'
-6. エラー時: status = 'error'
-
-## UI への反映
-
-Recording list に sync 状態を表示できる（syncedIDs 集合から導出）:
-
-```
-Recording_20260406_134619.opus    ● synced     (id ∈ syncedIDs)
-Recording_20260406_134748.opus    ○ unsynced   (id ∉ syncedIDs, duration != nil)
-Recording_20260406_144917.opus    … recording  (duration == nil, open 中)
-```
-
-TranscriptionTimelineView は変更なし（GET /api/transcripts のポーリング）。
+ギャップは行間の時間差として可視。
 
 ## 排除するもの
 
 | 排除 | 理由 |
 |------|------|
-| Recording モデルへの mutable 状態追加 | immutable。sync 事実は別集合 |
-| RecordingManager → SyncService の直接呼び出し | 結合度ゼロ。SwiftData が唯一の接点 |
-| closeSegment() での sync トリガー | Loop B は独立タイマーで動く |
-| ChunkAssembler | 排除済み |
-| BLE イベントと sync の結合 | 疎結合の原則 |
-| PendingRecording manifest JSON | syncedIDs (UserDefaults) + SwiftData query で十分 |
-
-## 実装順序
-
-1. RecordingSyncService を書き換え: タイマー駆動、SwiftData query、syncedIDs キャッシュ
-2. RecordingManager から sync 呼び出しを削除（closeSegment の sync コード除去）
-3. ContentView: RecordingSyncService に ModelContext を渡す
-4. UI: Recording list に sync 状態インジケータ（syncedIDs から導出）
-5. 検証: Omi → 録音 → BLE 切断 → 10 秒以内に自動 sync → Deepgram → Timeline 表示
+| Connection start でのファイル作成 | event sourcing。パケットが来て初めて materialize |
+| Recording モデルの mutable 状態 | immutable。sync 事実は別集合 |
+| RecordingManager → SyncService 直接呼び出し | 結合度ゼロ |
+| Connection 境界を跨ぐパケット結合 | ギャップが圧縮される。Opus state 問題 |
+| RecordingPipeline という名前 | Connection が実態に近い (リネーム候補) |

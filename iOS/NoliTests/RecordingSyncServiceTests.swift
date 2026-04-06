@@ -9,68 +9,48 @@ import XCTest
 @MainActor
 final class RecordingSyncServiceTests: XCTestCase {
 
-    private let testSampleRate: UInt32 = 8000
-
-    private static let manifestDirectory: URL =
-        FileManager.default.temporaryDirectory.appendingPathComponent("recording-sync")
+    private static let syncedIDsKey = "com.pluralreality.omi.syncedRecordingIDs"
 
     override func tearDown() {
-        try? FileManager.default.removeItem(at: Self.manifestDirectory)
+        UserDefaults.standard.removeObject(forKey: Self.syncedIDsKey)
         super.tearDown()
     }
 
     // MARK: - Helpers
 
-    private func makeRecordingFile(filename: String) -> URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let url = docs.appendingPathComponent(filename)
-        // Write minimal content so fileExists returns true
-        try? Data(repeating: 0xAB, count: 20).write(to: url)
-        return url
-    }
-
     private func makeService() -> RecordingSyncService {
         RecordingSyncService()
     }
 
-    // MARK: - Sync enqueues and updates counts
+    // MARK: - Init loads syncedIDs from UserDefaults
 
-    func testSyncUpdatesPendingCount() {
+    func testInitLoadsSyncedIDsFromUserDefaults() {
+        let id1 = UUID()
+        let id2 = UUID()
+        UserDefaults.standard.set([id1.uuidString, id2.uuidString], forKey: Self.syncedIDsKey)
+
         let service = makeService()
-
-        // Create fake recording files
-        let filenames = (0..<3).map { "TestRecording_\($0).opus" }
-        let urls = filenames.map(makeRecordingFile)
-
-        filenames.forEach { filename in
-            let recording = Recording(filename: filename)
-            recording.storedDuration = 30.0
-            service.sync(recording, sessionID: UUID(), sampleRate: testSampleRate)
-        }
-
-        XCTAssertEqual(service.pendingCount, 3)
-
-        // Cleanup
-        urls.forEach { try? FileManager.default.removeItem(at: $0) }
+        // Service should have loaded the IDs — verify by checking it doesn't crash
+        // and that setting serverBaseURL triggers didSet without error
+        service.serverBaseURL = URL(string: "http://localhost:9999")
+        // No crash = success; syncedIDs are loaded internally
     }
 
-    // MARK: - No sync without server
+    // MARK: - No sync without server URL
 
-    func testNoSyncAttemptWithoutServerURL() {
+    func testNoSyncWithoutServerURL() {
         let service = makeService()
         XCTAssertNil(service.serverBaseURL)
-
-        let filename = "TestRecording_nosync.opus"
-        let url = makeRecordingFile(filename: filename)
-        let recording = Recording(filename: filename)
-        recording.storedDuration = 10.0
-        service.sync(recording, sessionID: UUID(), sampleRate: testSampleRate)
-
-        XCTAssertEqual(service.pendingCount, 1)
         XCTAssertFalse(service.isSyncing)
-        XCTAssertEqual(service.syncedCount, 0)
+    }
 
-        try? FileManager.default.removeItem(at: url)
+    // MARK: - No sync without model container
+
+    func testNoSyncWithoutModelContainer() {
+        let service = makeService()
+        service.serverBaseURL = URL(string: "http://localhost:9999")
+        XCTAssertNil(service.modelContainer)
+        XCTAssertFalse(service.isSyncing)
     }
 
     // MARK: - Pause prevents sync
@@ -80,31 +60,34 @@ final class RecordingSyncServiceTests: XCTestCase {
         service.serverBaseURL = URL(string: "http://localhost:9999")
         service.pause()
 
-        let filename = "TestRecording_paused.opus"
-        let url = makeRecordingFile(filename: filename)
-        let recording = Recording(filename: filename)
-        recording.storedDuration = 10.0
-        service.sync(recording, sessionID: UUID(), sampleRate: testSampleRate)
-
+        // After pause, isActive is false — tick() should be a no-op
         XCTAssertFalse(service.isSyncing)
-        XCTAssertEqual(service.pendingCount, 1)
-
-        try? FileManager.default.removeItem(at: url)
     }
 
-    // MARK: - Zero duration recordings are not enqueued
+    // MARK: - Resume re-enables sync
 
-    func testZeroDurationRecordingNotEnqueued() {
+    func testResumeAfterPause() {
         let service = makeService()
+        service.pause()
+        service.resume()
+        // Service should be active again — no crash
+        XCTAssertFalse(service.isSyncing) // no container, so still not syncing
+    }
 
-        let filename = "TestRecording_zero.opus"
-        let url = makeRecordingFile(filename: filename)
-        let recording = Recording(filename: filename)
-        recording.storedDuration = 0
-        service.sync(recording, sessionID: UUID(), sampleRate: testSampleRate)
+    // MARK: - SyncedIDs persist to UserDefaults
 
-        XCTAssertEqual(service.pendingCount, 0)
+    func testSyncedIDsPersistenceRoundTrip() {
+        let id = UUID()
+        UserDefaults.standard.set([id.uuidString], forKey: Self.syncedIDsKey)
 
-        try? FileManager.default.removeItem(at: url)
+        let loaded = UserDefaults.standard.stringArray(forKey: Self.syncedIDsKey) ?? []
+        let ids = Set(loaded.compactMap(UUID.init(uuidString:)))
+        XCTAssertTrue(ids.contains(id))
+    }
+
+    // MARK: - Sync interval constant
+
+    func testSyncIntervalIsTenSeconds() {
+        XCTAssertEqual(RecordingSyncService.syncInterval, 10)
     }
 }

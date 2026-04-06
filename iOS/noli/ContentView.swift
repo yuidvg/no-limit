@@ -66,7 +66,7 @@ struct ContentView: View {
                         .frame(maxHeight: 240)
                 }
                 Spacer()
-                RecordingsListView(recordingManager: recordingManager)
+                RecordingsListView(recordingManager: recordingManager, syncService: recordingSyncService)
             }
             .toolbar {
                 #if os(iOS)
@@ -139,14 +139,14 @@ struct ContentView: View {
             log.info("[App] scenePhase → \(String(describing: scenePhase))")
             FileLogger.shared.log("scenePhase → \(scenePhase)", category: "App")
             scenePhase == .active
-                ? { recordingSyncService.drainQueue(); transcriptionService.resume() }()
+                ? { recordingSyncService.resume(); transcriptionService.resume() }()
                 : scenePhase == .background
                     ? { recordingSyncService.pause(); transcriptionService.pause() }()
                     : ()
         }
         .onAppear {
             recordingManager.bleManager = bleManager
-            recordingManager.recordingSyncService = recordingSyncService
+            recordingSyncService.modelContainer = modelContext.container
             recordingManager.ensureSession()
             recordingManager.observeAudioInterruptions(AudioSessionManager.shared)
             storageSyncManager.observationProvider = recordingManager

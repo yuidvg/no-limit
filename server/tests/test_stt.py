@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from app.stt import WordSegment, transcribe_chunk, words_to_absolute_timestamps
+from app.stt import WordSegment, transcribe_recording, words_to_absolute_timestamps
 
 
 MOCK_WORDS = [
@@ -29,7 +29,7 @@ def test_words_to_absolute_timestamps_no_speaker():
     assert result[0]["speaker"] is None
 
 
-def test_transcribe_chunk_retries():
+def test_transcribe_recording_retries():
     call_count = 0
 
     def _fail_then_succeed(audio_bytes):
@@ -40,15 +40,15 @@ def test_transcribe_chunk_retries():
         return MOCK_WORDS
 
     with patch("app.stt._transcribe_sync", side_effect=_fail_then_succeed):
-        result = transcribe_chunk(b"\x00")
+        result = transcribe_recording(b"\x00")
         assert result == MOCK_WORDS
         assert call_count == 2
 
 
-def test_transcribe_chunk_exhausts_retries():
+def test_transcribe_recording_exhausts_retries():
     with patch("app.stt._transcribe_sync", side_effect=RuntimeError("permanent")):
         try:
-            transcribe_chunk(b"\x00")
+            transcribe_recording(b"\x00")
             assert False, "Should have raised"
         except RuntimeError as e:
             assert "failed after" in str(e).lower()
