@@ -120,6 +120,10 @@ private func accumulateFrame(_ acc: FrameAccumulator, _ header: ParsedPacketHead
 
 /// The pipeline — constructed on recording start, cancelled on stop.
 /// Not a stateful object. It is a subscription handle + gate.
+///
+/// Opus codecs: frames are buffered in memory. File materialization is
+/// deferred to tearDown — no file is created if zero packets arrive.
+/// Non-Opus codecs (PCM/MuLaw): decode and write to WAV incrementally.
 final class RecordingPipeline: ObservableObject {
     private let log = Logger(subsystem: "com.pluralreality.omi", category: "RecordingPipeline")
 
@@ -132,6 +136,12 @@ final class RecordingPipeline: ObservableObject {
 
     private var subscription: AnyCancellable?
     private let recording: Recording
+    private let codec: Codec
+    private let isOpus: Bool
+
+    /// Opus lazy-materialization buffer — raw Opus frame data accumulated in memory.
+    /// Only non-nil for Opus codecs; non-Opus writes incrementally via Recording.append.
+    private var opusFrameBuffer: [Data]?
 
     private static let batchSize = 100
 
@@ -145,14 +155,22 @@ final class RecordingPipeline: ObservableObject {
         onPacketGapObserved: ((PacketGapObservation, Date) -> Void)? = nil
     ) {
         self.recording = recording
+        self.isOpus = codecType.isOpus
 
-        // Effect boundary: initialize codec and open file.
-        // Opus: raw frames → Ogg container (no decode). Others: decode → WAV.
-        guard let codec = try? codecType.codec,
-              recording.startRecording(usingCodec: codec, isOpus: codecType.isOpus) else {
-            log.error("Failed to initialize codec or recording file")
+        guard let codec = try? codecType.codec else {
+            log.error("Failed to initialize codec")
             return nil
         }
+        self.codec = codec
+
+        // Effect boundary — bifurcate on codec type.
+        // Opus: defer file creation (lazy materialization). Buffer in memory.
+        // Non-Opus: open file immediately for incremental WAV writes.
+        guard isOpus || recording.startRecording(usingCodec: codec, isOpus: false) else {
+            log.error("Failed to open recording file for non-Opus codec")
+            return nil
+        }
+        opusFrameBuffer = isOpus ? [] : nil
 
         isRecording = true
 
@@ -177,7 +195,7 @@ final class RecordingPipeline: ObservableObject {
             .compactMap(\.emitted)
             // 7. Batch for I/O efficiency
             .collect(Self.batchSize)
-            // 8. Sink: write to WAV file (the only impure boundary)
+            // 8. Sink: buffer (Opus) or write (non-Opus)
             .sink(
                 receiveCompletion: { [weak self] completion in
                     guard let self else { return }
@@ -190,17 +208,51 @@ final class RecordingPipeline: ObservableObject {
                     _ = self.tearDown()
                 },
                 receiveValue: { [weak self] frames in
+                    guard let self else { return }
                     let now = Date()
-                    self?.recording
-                        .append(packets: frames)
-                        .map { onChunkCaptured?($0, now) }
+                    if self.isOpus {
+                        self.bufferOpusFrames(frames, onChunkCaptured: onChunkCaptured, at: now)
+                    } else {
+                        self.writeIncrementally(frames, onChunkCaptured: onChunkCaptured, at: now)
+                    }
                 }
             )
 
-        log.info("Recording pipeline activated")
+        let opusMode = isOpus
+        log.info("Recording pipeline activated (opus=\(opusMode))")
     }
 
-    /// Suspend: close the gate. Pipeline stays alive, file stays open.
+    // MARK: - Sink Strategies
+
+    /// Opus path: accumulate raw frames in memory, emit chunk metrics without touching disk.
+    private func bufferOpusFrames(
+        _ packets: [AudioPacket],
+        onChunkCaptured: ((RecordingChunkMetrics, Date) -> Void)?,
+        at now: Date
+    ) {
+        let frames = packets.map(\.packetData)
+        opusFrameBuffer?.append(contentsOf: frames)
+        let sampleCount = packets.count * 320  // 20ms × sampleRate/1000
+        let metrics = RecordingChunkMetrics(
+            byteCount: frames.reduce(0) { $0 + $1.count },
+            sampleCount: sampleCount,
+            sampleRate: codec.sampleRate
+        )
+        onChunkCaptured?(metrics, now)
+    }
+
+    /// Non-Opus path: decode and write to WAV file incrementally.
+    private func writeIncrementally(
+        _ frames: [AudioPacket],
+        onChunkCaptured: ((RecordingChunkMetrics, Date) -> Void)?,
+        at now: Date
+    ) {
+        _ = recording
+            .append(packets: frames)
+            .map { onChunkCaptured?($0, now) }
+    }
+
+    /// Suspend: close the gate. Pipeline stays alive, buffer stays intact.
     func suspend() {
         connected.send(false)
         log.info("Pipeline suspended (gate closed)")
@@ -212,17 +264,29 @@ final class RecordingPipeline: ObservableObject {
         log.info("Pipeline resumed (gate opened)")
     }
 
-    /// End: cancel subscription, flush remaining, close recording file.
+    /// End: cancel subscription, materialize file (Opus) or close file (non-Opus).
     func end() -> RecordingExportSummary? {
         tearDown()
     }
 
     private func tearDown() -> RecordingExportSummary? {
-        let summary = isRecording ? recording.closeRecording() : nil
+        guard isRecording else {
+            subscription?.cancel()
+            subscription = nil
+            return nil
+        }
+
+        let summary: RecordingExportSummary? = isOpus
+            ? opusFrameBuffer.flatMap { recording.writeAllFrames($0, usingCodec: codec) }
+            : recording.closeRecording()
+
+        opusFrameBuffer = nil
         subscription?.cancel()
         subscription = nil
         isRecording = false
-        log.info("Pipeline torn down, recording file closed")
+        let opusMode = isOpus
+        let didMaterialize = summary != nil
+        log.info("Pipeline torn down (opus=\(opusMode), materialized=\(didMaterialize))")
         return summary
     }
 

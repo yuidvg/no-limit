@@ -46,10 +46,7 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     }
 
     func createRecording(codecType: Friend.FriendCodec) -> Recording {
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyyMMdd_HHmmss"
-        let timestamp = dateFormatter.string(from: Date())
-        return Recording(filename: "Recording_\(timestamp).\(codecType.fileExtension)")
+        Recording(filename: "\(recordingTimestamp())-stream.\(codecType.fileExtension)")
     }
 
     private func add(modelContext: ModelContext, recording: Recording) {
@@ -249,14 +246,17 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
             currentRecording?.applyProjectionSummary(obs.latestSnapshot)
         }
 
-        // Drop empty recordings (0 duration = BLE disconnected before any audio)
-        if let recording = currentRecording {
-            if (recording.storedDuration ?? 0) > 0 {
-                add(modelContext: modelContext, recording: recording)
-            } else {
-                try? FileManager.default.removeItem(at: recording.fileURL)
-                log.info("[Rec] dropped empty segment: \(recording.filename)")
-            }
+        // Opus: pipeline returns nil when no packets arrived (no file on disk).
+        // Non-Opus: pipeline returns summary with sampleCount 0 (empty WAV on disk).
+        // Persist only recordings with actual audio content.
+        let hasAudio = exportSummary.map { $0.sampleCount > 0 } ?? false
+        currentRecording.map { recording in
+            hasAudio
+                ? add(modelContext: modelContext, recording: recording)
+                : {
+                    try? FileManager.default.removeItem(at: recording.fileURL)
+                    log.info("[Rec] dropped empty segment: \(recording.filename)")
+                }()
         }
         currentRecording = nil
     }

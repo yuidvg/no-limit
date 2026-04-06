@@ -11,8 +11,8 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class WordSegment:
-    word: str
+class UtteranceSegment:
+    text: str
     start: float
     end: float
     confidence: float
@@ -23,7 +23,7 @@ def _make_client() -> DeepgramClient:
     return DeepgramClient(settings.deepgram_api_key)
 
 
-def _transcribe_sync(audio_bytes: bytes) -> list[WordSegment]:
+def _transcribe_sync(audio_bytes: bytes) -> list[UtteranceSegment]:
     """Blocking Deepgram pre-recorded transcription. Run via executor."""
     client = _make_client()
     options = PrerecordedOptions(
@@ -38,24 +38,24 @@ def _transcribe_sync(audio_bytes: bytes) -> list[WordSegment]:
         {"buffer": audio_bytes, "mimetype": "audio/ogg"},
         options,
     )
-    words = (
-        response.results.channels[0].alternatives[0].words
-        if response.results and response.results.channels
+    utterances = (
+        response.results.utterances
+        if response.results and response.results.utterances
         else []
     )
     return [
-        WordSegment(
-            word=w.punctuated_word or w.word,
-            start=w.start,
-            end=w.end,
-            confidence=w.confidence,
-            speaker=getattr(w, "speaker", None),
+        UtteranceSegment(
+            text=u.transcript,
+            start=u.start,
+            end=u.end,
+            confidence=u.confidence,
+            speaker=getattr(u, "speaker", None),
         )
-        for w in words
+        for u in utterances
     ]
 
 
-def transcribe_recording(audio_bytes: bytes) -> list[WordSegment]:
+def transcribe_recording(audio_bytes: bytes) -> list[UtteranceSegment]:
     """Transcribe with retry (up to stt_max_retries)."""
     last_err: Exception | None = None
     for attempt in range(1 + settings.stt_max_retries):
@@ -68,18 +68,18 @@ def transcribe_recording(audio_bytes: bytes) -> list[WordSegment]:
     raise RuntimeError(f"Deepgram failed after {1 + settings.stt_max_retries} attempts") from last_err
 
 
-def words_to_absolute_timestamps(
-    words: list[WordSegment],
+def utterances_to_absolute_timestamps(
+    utterances: list[UtteranceSegment],
     recording_start: datetime,
 ) -> list[dict]:
-    """Convert relative word timestamps to absolute datetimes."""
+    """Convert relative utterance timestamps to absolute datetimes."""
     return [
         {
-            "word": w.word,
-            "start_ts": recording_start + timedelta(seconds=w.start),
-            "end_ts": recording_start + timedelta(seconds=w.end),
-            "confidence": w.confidence,
-            "speaker": f"SPEAKER_{w.speaker:02d}" if w.speaker is not None else None,
+            "text": u.text,
+            "start_ts": recording_start + timedelta(seconds=u.start),
+            "end_ts": recording_start + timedelta(seconds=u.end),
+            "confidence": u.confidence,
+            "speaker": f"SPEAKER_{u.speaker:02d}" if u.speaker is not None else None,
         }
-        for w in words
+        for u in utterances
     ]

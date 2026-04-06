@@ -14,35 +14,35 @@ from app.db import init_schema
 TEST_DB = "noli_test"
 PG_DSN = f"postgresql://localhost:5432/{TEST_DB}"
 
-# Deepgram mock response: two words with speaker diarization
+# Deepgram mock response: two utterances with speaker diarization
 DEEPGRAM_RESPONSE = json.dumps({
     "metadata": {"request_id": "fake-request-id"},
     "results": {
         "channels": [{
             "alternatives": [{
-                "transcript": "こんにちは 世界",
+                "transcript": "こんにちは世界。 お元気ですか？",
                 "confidence": 0.97,
-                "words": [
-                    {
-                        "word": "こんにちは",
-                        "start": 0.5,
-                        "end": 1.2,
-                        "confidence": 0.98,
-                        "speaker": 0,
-                        "punctuated_word": "こんにちは",
-                    },
-                    {
-                        "word": "世界",
-                        "start": 1.3,
-                        "end": 1.8,
-                        "confidence": 0.95,
-                        "speaker": 0,
-                        "punctuated_word": "世界。",
-                    },
-                ],
+                "words": [],
             }],
         }],
-        "utterances": [],
+        "utterances": [
+            {
+                "id": "utt-0",
+                "transcript": "こんにちは世界。",
+                "start": 0.5,
+                "end": 1.8,
+                "confidence": 0.97,
+                "speaker": 0,
+            },
+            {
+                "id": "utt-1",
+                "transcript": "お元気ですか？",
+                "start": 2.0,
+                "end": 3.2,
+                "confidence": 0.95,
+                "speaker": 0,
+            },
+        ],
     },
 })
 

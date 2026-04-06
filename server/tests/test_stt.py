@@ -1,20 +1,20 @@
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from app.stt import WordSegment, transcribe_recording, words_to_absolute_timestamps
+from app.stt import UtteranceSegment, transcribe_recording, utterances_to_absolute_timestamps
 
 
-MOCK_WORDS = [
-    WordSegment(word="Hello", start=0.5, end=0.9, confidence=0.98, speaker=0),
-    WordSegment(word="world.", start=1.0, end=1.4, confidence=0.95, speaker=1),
+MOCK_UTTERANCES = [
+    UtteranceSegment(text="Hello world.", start=0.5, end=1.4, confidence=0.97, speaker=0),
+    UtteranceSegment(text="How are you?", start=1.5, end=2.3, confidence=0.95, speaker=1),
 ]
 
 
-def test_words_to_absolute_timestamps():
+def test_utterances_to_absolute_timestamps():
     base = datetime(2025, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
-    result = words_to_absolute_timestamps(MOCK_WORDS, base)
+    result = utterances_to_absolute_timestamps(MOCK_UTTERANCES, base)
     assert len(result) == 2
-    assert result[0]["word"] == "Hello"
+    assert result[0]["text"] == "Hello world."
     assert result[0]["speaker"] == "SPEAKER_00"
     assert result[1]["speaker"] == "SPEAKER_01"
     # 0.5s offset
@@ -22,10 +22,10 @@ def test_words_to_absolute_timestamps():
     assert result[0]["start_ts"].microsecond == 500000
 
 
-def test_words_to_absolute_timestamps_no_speaker():
-    words = [WordSegment(word="test", start=0.0, end=0.5, confidence=0.9, speaker=None)]
+def test_utterances_to_absolute_timestamps_no_speaker():
+    utterances = [UtteranceSegment(text="test sentence", start=0.0, end=0.5, confidence=0.9, speaker=None)]
     base = datetime(2025, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
-    result = words_to_absolute_timestamps(words, base)
+    result = utterances_to_absolute_timestamps(utterances, base)
     assert result[0]["speaker"] is None
 
 
@@ -37,11 +37,11 @@ def test_transcribe_recording_retries():
         call_count += 1
         if call_count < 2:
             raise RuntimeError("transient error")
-        return MOCK_WORDS
+        return MOCK_UTTERANCES
 
     with patch("app.stt._transcribe_sync", side_effect=_fail_then_succeed):
         result = transcribe_recording(b"\x00")
-        assert result == MOCK_WORDS
+        assert result == MOCK_UTTERANCES
         assert call_count == 2
 
 

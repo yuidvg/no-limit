@@ -10,6 +10,15 @@ import AVFoundation
 import CoreTransferable
 import SwiftData
 
+/// ISO 8601 compact timestamp with timezone for recording filenames.
+/// Format: `20260406T170419+0900`
+func recordingTimestamp(_ date: Date = Date()) -> String {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "yyyyMMdd'T'HHmmssxx"
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    return formatter.string(from: date)
+}
+
 @Model
 class Recording: Identifiable {
 
@@ -67,15 +76,35 @@ class Recording: Identifiable {
         self.timestamp = Self.extractStartDate(filename: filename)
     }
 
+    /// Source type derived from filename convention.
+    /// New format: `…-stream.opus`, `…-sd.opus`
+    /// Legacy: `Recording_…` = stream, `SDSync_…` = sd
+    var sourceType: String {
+        filename.contains("-stream.") ? "stream"
+            : filename.contains("-sd.") ? "sd"
+            : filename.hasPrefix("Recording_") ? "stream"
+            : filename.hasPrefix("SDSync_") ? "sd"
+            : "unknown"
+    }
+
     private static func extractStartDate(filename: String) -> Date {
-        let stem = filename
+        // New format: "20260406T170419+0900-stream.opus" or "…-sd.opus"
+        // Timestamp is everything before the first '-'.
+        let newFormatter = DateFormatter()
+        newFormatter.dateFormat = "yyyyMMdd'T'HHmmssxx"
+        newFormatter.locale = Locale(identifier: "en_US_POSIX")
+
+        let stem = filename.deletingSuffix(".wav").deletingSuffix(".opus")
+        let newTimestamp = stem.split(separator: "-", maxSplits: 1).first.map(String.init) ?? ""
+        if let date = newFormatter.date(from: newTimestamp) { return date }
+
+        // Legacy format: "Recording_20260406_170419.wav" or "SDSync_20260406_170419.wav"
+        let legacyStem = stem
             .deletingPrefix("Recording_")
             .deletingPrefix("SDSync_")
-            .deletingSuffix(".wav")
-            .deletingSuffix(".opus")
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyyMMdd_HHmmss"
-        return dateFormatter.date(from: stem) ?? Date()
+        let legacyFormatter = DateFormatter()
+        legacyFormatter.dateFormat = "yyyyMMdd_HHmmss"
+        return legacyFormatter.date(from: legacyStem) ?? Date()
     }
 
     func readInfo() {
@@ -158,6 +187,21 @@ class Recording: Identifiable {
             print(error.localizedDescription)
             return nil
         }
+    }
+
+    /// Atomically materialize an Opus file from buffered frames.
+    /// Returns nil if frames is empty — no file is created.
+    /// Replaces the open-at-start / close-at-end pattern for Opus codecs.
+    func writeAllFrames(_ frames: [Data], usingCodec codec: Codec) -> RecordingExportSummary? {
+        guard !frames.isEmpty else { return nil }
+        guard startRecording(usingCodec: codec, isOpus: true) else { return nil }
+        do {
+            try oggWriter?.writeFrames(frames)
+        } catch {
+            print(error.localizedDescription)
+            return nil
+        }
+        return closeRecording()
     }
 
     func closeRecording() -> RecordingExportSummary? {

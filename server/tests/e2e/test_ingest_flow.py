@@ -48,9 +48,9 @@ async def test_full_ingest_and_retrieve(
     transcripts = body["transcripts"]
     assert len(transcripts) == 2
 
-    # 4. Verify transcript content (from Deepgram mock)
-    assert transcripts[0]["text"] == "こんにちは"
-    assert transcripts[1]["text"] == "世界。"
+    # 4. Verify transcript content (from Deepgram mock utterances)
+    assert transcripts[0]["text"] == "こんにちは世界。"
+    assert transcripts[1]["text"] == "お元気ですか？"
     assert transcripts[0]["speaker"] == "SPEAKER_00"
 
     # 5. Verify absolute timestamps are after recording start
@@ -163,7 +163,7 @@ async def test_after_filter(
     resp = await client.get(f"/api/transcripts?session_id={sample_session_id}&after={after}")
     filtered = resp.json()["transcripts"]
     assert len(filtered) == 1
-    assert filtered[0]["text"] == "世界。"
+    assert filtered[0]["text"] == "お元気ですか？"
 
 
 async def test_health(client: AsyncClient):

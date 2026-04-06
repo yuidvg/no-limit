@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from app.stt import WordSegment
+from app.stt import UtteranceSegment
 
 
 @pytest.fixture(scope="session")
@@ -90,15 +90,14 @@ def _mock_pool():
     return pool
 
 
-MOCK_WORDS = [
-    WordSegment(word="Hello", start=0.5, end=0.9, confidence=0.98, speaker=0),
-    WordSegment(word="world.", start=1.0, end=1.4, confidence=0.95, speaker=0),
+MOCK_UTTERANCES = [
+    UtteranceSegment(text="Hello world.", start=0.5, end=1.4, confidence=0.97, speaker=0),
 ]
 
 
 @pytest.fixture()
 def mock_deepgram():
-    with patch("app.stt._transcribe_sync", return_value=MOCK_WORDS) as m:
+    with patch("app.stt._transcribe_sync", return_value=MOCK_UTTERANCES) as m:
         yield m
 
 
