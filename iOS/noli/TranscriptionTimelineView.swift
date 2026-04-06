@@ -2,8 +2,8 @@
 //  TranscriptionTimelineView.swift
 //  noli
 //
-//  Scrolling timeline of transcription segments from the server.
-//  Auto-scrolls to the latest segment when new ones arrive.
+//  Day-grouped transcription timeline.
+//  Shows today by default; tap a date header to navigate.
 //
 
 import SwiftUI
@@ -11,14 +11,38 @@ import SwiftUI
 struct TranscriptionTimelineView: View {
     @ObservedObject var transcriptionService: TranscriptionService
 
+    @State private var selectedDate: Date = .now
+
     var body: some View {
         let segments = transcriptionService.segments
+        let todaySegments = segments.filter { Calendar.current.isDate($0.startTs, inSameDayAs: selectedDate) }
+        let availableDates = Set(segments.map { Calendar.current.startOfDay(for: $0.startTs) })
+            .sorted(by: >)
 
-        ZStack {
-            if segments.isEmpty {
+        VStack(spacing: 0) {
+            // Date picker strip
+            if !availableDates.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(availableDates, id: \.self) { date in
+                            DateChip(
+                                date: date,
+                                isSelected: Calendar.current.isDate(date, inSameDayAs: selectedDate),
+                                onTap: { selectedDate = date }
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                }
+                Divider()
+            }
+
+            // Segments for selected date
+            if todaySegments.isEmpty {
                 emptyState
             } else {
-                segmentList(segments)
+                segmentList(todaySegments)
             }
         }
     }
@@ -28,8 +52,8 @@ struct TranscriptionTimelineView: View {
             if transcriptionService.isPolling {
                 ProgressView().padding(.bottom, 4)
             }
-            Text("Waiting for transcription...")
-                .font(.caption)
+            Text("No transcripts for this day")
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -58,6 +82,27 @@ struct TranscriptionTimelineView: View {
     }
 }
 
+// MARK: - Date Chip
+
+private struct DateChip: View {
+    let date: Date
+    let isSelected: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            Text(formatDateChip(date))
+                .font(.caption.weight(isSelected ? .bold : .regular))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(isSelected ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.08))
+                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - Segment Row
 
 private struct SegmentRow: View {
@@ -75,7 +120,7 @@ private struct SegmentRow: View {
                         .background(.blue.opacity(0.1))
                         .clipShape(Capsule())
                 }
-                Text(formatTimestamp(segment.startTs))
+                Text(formatTime(segment.startTs))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 confidenceDot(segment.confidence)
@@ -106,12 +151,25 @@ private func speakerLabel(_ raw: String) -> String {
         : raw
 }
 
-private let timestampFormatter: DateFormatter = {
+private let timeFormatter: DateFormatter = {
     let formatter = DateFormatter()
-    formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+    formatter.dateFormat = "HH:mm:ss"
     return formatter
 }()
 
-private func formatTimestamp(_ date: Date) -> String {
-    timestampFormatter.string(from: date)
+private func formatTime(_ date: Date) -> String {
+    timeFormatter.string(from: date)
+}
+
+private let dateChipFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "M/d (EEE)"
+    formatter.locale = Locale(identifier: "ja_JP")
+    return formatter
+}()
+
+private func formatDateChip(_ date: Date) -> String {
+    Calendar.current.isDateInToday(date) ? "Today"
+        : Calendar.current.isDateInYesterday(date) ? "Yesterday"
+        : dateChipFormatter.string(from: date)
 }
