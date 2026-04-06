@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request
 
 from app import db
-from app.models import SegmentOut, TranscriptsResponse
+from app.models import TranscriptOut, TranscriptsResponse
 
 router = APIRouter()
 
@@ -18,12 +18,12 @@ async def get_transcripts(
     after: datetime | None = Query(None),
 ):
     pool = request.app.state.db
-    rows = await db.fetch_segments(pool, session_id, after, limit=LIMIT)
+    rows = await db.fetch_transcripts(pool, session_id, after, limit=LIMIT)
     has_more = len(rows) > LIMIT
-    segments = [
-        SegmentOut(
+    transcripts = [
+        TranscriptOut(
             id=str(r["id"]),
-            chunk_id=str(r["chunk_id"]),
+            recording_id=str(r["recording_id"]),
             session_id=str(r["session_id"]),
             speaker=r["speaker"],
             text=r["text"],
@@ -33,4 +33,4 @@ async def get_transcripts(
         )
         for r in rows[:LIMIT]
     ]
-    return TranscriptsResponse(segments=segments, hasMore=has_more)
+    return TranscriptsResponse(transcripts=transcripts, hasMore=has_more)

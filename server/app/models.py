@@ -1,17 +1,16 @@
 from datetime import datetime
-from uuid import UUID
 
 from pydantic import BaseModel
 
 
-class ChunkAccepted(BaseModel):
-    chunkId: str
-    status: str = "processing"
-
-
-class SegmentOut(BaseModel):
+class RecordingAccepted(BaseModel):
     id: str
-    chunk_id: str
+    status: str = "pending"
+
+
+class TranscriptOut(BaseModel):
+    id: str
+    recording_id: str
     session_id: str
     speaker: str | None
     text: str
@@ -21,5 +20,5 @@ class SegmentOut(BaseModel):
 
 
 class TranscriptsResponse(BaseModel):
-    segments: list[SegmentOut]
+    transcripts: list[TranscriptOut]
     hasMore: bool

@@ -35,11 +35,8 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
     /// BLEManager reference — needed to wire pipeline to valueChanges.
     weak var bleManager: BLEManager?
 
-    /// Upload service — receives completed chunks for server upload.
-    weak var chunkUploadService: ChunkUploadService?
-
-    /// Segment index for chunk upload ordering within a session.
-    private var segmentIndex = 0
+    /// Sync service — converges local recordings to the server.
+    weak var recordingSyncService: RecordingSyncService?
 
     private var pipelineObserver: AnyCancellable?
     private var observationObserver: AnyCancellable?
@@ -251,37 +248,19 @@ class RecordingManager: ObservableObject, RecordingObservationProviding {
             )
         }
 
-        // Upload the closed recording file as a chunk (no re-encode needed)
-        uploadRecordingAsChunk()
+        // Converge: ensure the closed recording exists on the server
+        currentRecording.flatMap { recording in
+            activeSessionID.map { sid in
+                let sampleRate = UInt32(friend?.codec?.sampleRate ?? 8000)
+                recordingSyncService?.sync(recording, sessionID: sid, sampleRate: sampleRate)
+            }
+        }
 
         observation.map { obs in
             currentRecording?.applyProjectionSummary(obs.latestSnapshot)
         }
         currentRecording.map { add(modelContext: modelContext, recording: $0) }
         currentRecording = nil
-    }
-
-    private func uploadRecordingAsChunk() {
-        guard let recording = currentRecording,
-              let sid = activeSessionID,
-              let duration = recording.storedDuration,
-              duration > 0
-        else { return }
-
-        let sampleRate = UInt32(friend?.codec?.sampleRate ?? 8000)
-        let chunk = ChunkFile(
-            sessionID: sid,
-            index: segmentIndex,
-            startDate: recording.timestamp,
-            endDate: recording.timestamp.addingTimeInterval(duration),
-            fileURL: recording.fileURL,
-            frameCount: Int(duration * 50), // ~50 fps
-            duration: duration
-        )
-        segmentIndex += 1
-
-        log.info("[Rec] uploading segment \(recording.filename) (\(duration)s)")
-        chunkUploadService?.enqueue(chunk, sampleRate: sampleRate)
     }
 
     private func makeChunkHandler(

@@ -6,7 +6,7 @@ from fastapi import FastAPI
 
 from app.config import settings
 from app.db import init_schema
-from app.routes import chunks, health, transcripts
+from app.routes import health, recordings, transcripts
 
 logging.basicConfig(
     level=logging.INFO,
@@ -27,5 +27,5 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="noli", lifespan=lifespan)
 app.include_router(health.router)
-app.include_router(chunks.router, prefix="/api")
+app.include_router(recordings.router, prefix="/api")
 app.include_router(transcripts.router, prefix="/api")

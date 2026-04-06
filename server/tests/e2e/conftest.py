@@ -101,7 +101,7 @@ async def db():
     await init_schema(pool)
     yield pool
     async with pool.acquire() as conn:
-        await conn.execute("TRUNCATE segments, chunks CASCADE")
+        await conn.execute("TRUNCATE transcripts, recordings CASCADE")
     await pool.close()
 
 
@@ -132,13 +132,19 @@ def sample_session_id() -> str:
 
 
 @pytest.fixture()
-def chunk_headers(sample_session_id: str) -> dict:
+def sample_recording_id() -> str:
+    return str(uuid.uuid4())
+
+
+@pytest.fixture()
+def recording_headers(sample_session_id: str) -> dict:
     now = datetime.now(timezone.utc)
     return {
         "Content-Type": "audio/ogg",
         "X-Session-ID": sample_session_id,
-        "X-Chunk-Index": "0",
-        "X-Chunk-Start": now.isoformat(),
-        "X-Chunk-End": now.isoformat(),
+        "X-Filename": "Recording_20260405_105255.opus",
+        "X-Start-Ts": now.isoformat(),
+        "X-End-Ts": now.isoformat(),
+        "X-Duration": "60.0",
         "X-Sample-Rate": "16000",
     }

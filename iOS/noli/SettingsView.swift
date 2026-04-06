@@ -81,15 +81,15 @@ struct SettingsView: View {
                     TextField("Server name", text: $serverName)
                     // NOTE: store servername -> in function
                     #endif
-                    Button("Push to server") {
-                        pushToServer()
-                    }
                 }
             }
             .toolbar {
                 #if os(iOS)
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
+                        // Save server name on dismiss
+                        (try? getOrCreateConfiguration(modelContext: modelContext))
+                            .map { $0.serverName = serverName }
                         isShowingSettings = false
                     } label: {
                         Image(systemName: "xmark")

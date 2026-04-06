@@ -12,65 +12,68 @@ async def init_schema(pool: asyncpg.Pool) -> None:
         await conn.execute(SQL_INIT.read_text())
 
 
-async def insert_chunk(
+async def upsert_recording(
     pool: asyncpg.Pool,
     *,
-    chunk_id: UUID,
+    recording_id: UUID,
     session_id: UUID,
-    chunk_index: int,
+    filename: str,
     start_ts: datetime,
     end_ts: datetime,
+    duration: float,
     sample_rate: int,
     audio_path: str,
-) -> None:
+) -> asyncpg.Record | None:
+    """Insert recording or return existing row (idempotent PUT)."""
     async with pool.acquire() as conn:
         await conn.execute(
             """
-            INSERT INTO chunks (id, session_id, chunk_index, start_ts, end_ts, sample_rate, audio_path, status)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
-            ON CONFLICT (session_id, chunk_index) DO NOTHING
+            INSERT INTO recordings (id, session_id, filename, start_ts, end_ts, duration, sample_rate, audio_path, status)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
+            ON CONFLICT (id) DO NOTHING
             """,
-            chunk_id,
+            recording_id,
             session_id,
-            chunk_index,
+            filename,
             start_ts,
             end_ts,
+            duration,
             sample_rate,
             audio_path,
         )
 
 
-async def update_chunk_status(
-    pool: asyncpg.Pool, chunk_id: UUID, status: str
+async def update_recording_status(
+    pool: asyncpg.Pool, recording_id: UUID, status: str
 ) -> None:
     async with pool.acquire() as conn:
         await conn.execute(
-            "UPDATE chunks SET status = $1 WHERE id = $2",
+            "UPDATE recordings SET status = $1 WHERE id = $2",
             status,
-            chunk_id,
+            recording_id,
         )
 
 
-async def get_chunk(pool: asyncpg.Pool, chunk_id: UUID) -> asyncpg.Record | None:
+async def get_recording(pool: asyncpg.Pool, recording_id: UUID) -> asyncpg.Record | None:
     async with pool.acquire() as conn:
-        return await conn.fetchrow("SELECT * FROM chunks WHERE id = $1", chunk_id)
+        return await conn.fetchrow("SELECT * FROM recordings WHERE id = $1", recording_id)
 
 
-async def insert_segments(
+async def insert_transcripts(
     pool: asyncpg.Pool,
     rows: list[tuple[UUID, UUID, UUID, str | None, str, datetime, datetime, float | None]],
 ) -> None:
     async with pool.acquire() as conn:
         await conn.executemany(
             """
-            INSERT INTO segments (id, chunk_id, session_id, speaker, text, start_ts, end_ts, confidence)
+            INSERT INTO transcripts (id, recording_id, session_id, speaker, text, start_ts, end_ts, confidence)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             """,
             rows,
         )
 
 
-async def fetch_segments(
+async def fetch_transcripts(
     pool: asyncpg.Pool,
     session_id: UUID,
     after: datetime | None = None,
@@ -80,8 +83,8 @@ async def fetch_segments(
         return (
             await conn.fetch(
                 """
-                SELECT id, chunk_id, session_id, speaker, text, start_ts, end_ts, confidence
-                FROM segments
+                SELECT id, recording_id, session_id, speaker, text, start_ts, end_ts, confidence
+                FROM transcripts
                 WHERE session_id = $1 AND ($2::timestamptz IS NULL OR start_ts > $2)
                 ORDER BY start_ts ASC
                 LIMIT $3

@@ -17,7 +17,7 @@ struct ContentView: View {
 
     @StateObject var recordingManager = RecordingManager()
     @StateObject var storageSyncManager = StorageSyncManager()
-    @StateObject var chunkUploadService = ChunkUploadService()
+    @StateObject var recordingSyncService = RecordingSyncService()
     @StateObject var transcriptionService = TranscriptionService()
     @StateObject var bleManager = BLEManager(deviceRegistry: WearableDeviceRegistry.shared)
 
@@ -139,14 +139,14 @@ struct ContentView: View {
             log.info("[App] scenePhase → \(String(describing: scenePhase))")
             FileLogger.shared.log("scenePhase → \(scenePhase)", category: "App")
             scenePhase == .active
-                ? { chunkUploadService.drainQueue(); transcriptionService.resume() }()
+                ? { recordingSyncService.drainQueue(); transcriptionService.resume() }()
                 : scenePhase == .background
-                    ? { chunkUploadService.pause(); transcriptionService.pause() }()
+                    ? { recordingSyncService.pause(); transcriptionService.pause() }()
                     : ()
         }
         .onAppear {
             recordingManager.bleManager = bleManager
-            recordingManager.chunkUploadService = chunkUploadService
+            recordingManager.recordingSyncService = recordingSyncService
             recordingManager.ensureSession()
             recordingManager.observeAudioInterruptions(AudioSessionManager.shared)
             storageSyncManager.observationProvider = recordingManager
@@ -184,7 +184,8 @@ struct ContentView: View {
     private func configureServerURL() {
         let serverName = (try? getOrCreateConfiguration(modelContext: modelContext))?.serverName
         let url = serverName.flatMap(URL.init(string:))
-        chunkUploadService.serverBaseURL = url
+        print("[configureServerURL] serverName=\(serverName ?? "nil") url=\(url?.absoluteString ?? "nil")")
+        recordingSyncService.serverBaseURL = url
         transcriptionService.serverBaseURL = url
     }
 

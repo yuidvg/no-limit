@@ -2,7 +2,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
@@ -21,35 +21,36 @@ def event_loop():
 def _mock_pool():
     """In-memory mock of asyncpg.Pool for unit tests."""
     pool = AsyncMock()
-    pool._chunks: dict[uuid.UUID, dict] = {}
-    pool._segments: list[dict] = []
+    pool._recordings: dict[uuid.UUID, dict] = {}
+    pool._transcripts: list[dict] = []
 
     conn = AsyncMock()
 
     async def _execute(sql, *args):
         sql_lower = sql.strip().lower()
-        if sql_lower.startswith("insert into chunks"):
-            chunk_id = args[0]
-            pool._chunks[chunk_id] = {
+        if sql_lower.startswith("insert into recordings"):
+            recording_id = args[0]
+            pool._recordings[recording_id] = {
                 "id": args[0],
                 "session_id": args[1],
-                "chunk_index": args[2],
+                "filename": args[2],
                 "start_ts": args[3],
                 "end_ts": args[4],
-                "sample_rate": args[5],
-                "audio_path": args[6],
+                "duration": args[5],
+                "sample_rate": args[6],
+                "audio_path": args[7],
                 "status": "pending",
             }
-        elif sql_lower.startswith("update chunks"):
-            status, chunk_id = args[0], args[1]
-            if chunk_id in pool._chunks:
-                pool._chunks[chunk_id]["status"] = status
+        elif sql_lower.startswith("update recordings"):
+            status, recording_id = args[0], args[1]
+            if recording_id in pool._recordings:
+                pool._recordings[recording_id]["status"] = status
 
     async def _executemany(sql, rows):
         for row in rows:
-            pool._segments.append({
+            pool._transcripts.append({
                 "id": row[0],
-                "chunk_id": row[1],
+                "recording_id": row[1],
                 "session_id": row[2],
                 "speaker": row[3],
                 "text": row[4],
@@ -63,16 +64,16 @@ def _mock_pool():
         after = args[1] if len(args) > 1 else None
         limit = args[2] if len(args) > 2 else 200
         matching = [
-            s for s in pool._segments
-            if s["session_id"] == session_id
-            and (after is None or s["start_ts"] > after)
+            t for t in pool._transcripts
+            if t["session_id"] == session_id
+            and (after is None or t["start_ts"] > after)
         ]
-        matching.sort(key=lambda s: s["start_ts"])
+        matching.sort(key=lambda t: t["start_ts"])
         return matching[:limit]
 
     async def _fetchrow(sql, *args):
-        chunk_id = args[0]
-        return pool._chunks.get(chunk_id)
+        recording_id = args[0]
+        return pool._recordings.get(recording_id)
 
     conn.execute = _execute
     conn.executemany = _executemany
@@ -117,12 +118,18 @@ async def client(mock_deepgram) -> AsyncGenerator[AsyncClient, None]:
 
 
 @pytest.fixture()
-def sample_headers():
+def sample_recording_id() -> str:
+    return str(uuid.uuid4())
+
+
+@pytest.fixture()
+def sample_headers(sample_recording_id):
     return {
         "Content-Type": "audio/ogg",
         "X-Session-ID": str(uuid.uuid4()),
-        "X-Chunk-Index": "0",
-        "X-Chunk-Start": datetime.now(timezone.utc).isoformat(),
-        "X-Chunk-End": datetime.now(timezone.utc).isoformat(),
+        "X-Filename": "Recording_20260405_105255.opus",
+        "X-Start-Ts": datetime.now(timezone.utc).isoformat(),
+        "X-End-Ts": datetime.now(timezone.utc).isoformat(),
+        "X-Duration": "60.0",
         "X-Sample-Rate": "16000",
     }

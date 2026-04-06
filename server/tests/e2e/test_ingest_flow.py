@@ -1,5 +1,5 @@
 """
-E2E: POST /api/chunks → background STT → GET /api/transcripts
+E2E: PUT /api/recordings/{id} -> background STT -> GET /api/transcripts
 
 Requires: real PostgreSQL (process-compose up)
 Deepgram: mocked at HTTP level via respx
@@ -21,20 +21,23 @@ pytestmark = [requires_pg, pytest.mark.asyncio]
 async def test_full_ingest_and_retrieve(
     client: AsyncClient,
     deepgram_mock,
-    chunk_headers: dict,
+    recording_headers: dict,
     sample_session_id: str,
+    sample_recording_id: str,
 ):
-    """POST chunk → background STT processes → GET transcripts returns segments."""
-    # 1. Ingest chunk
-    resp = await client.post("/api/chunks", content=b"\x00" * 256, headers=chunk_headers)
-    assert resp.status_code == 202
+    """PUT recording -> background STT processes -> GET transcripts returns transcripts."""
+    # 1. Ingest recording
+    resp = await client.put(
+        f"/api/recordings/{sample_recording_id}",
+        content=b"\x00" * 256,
+        headers=recording_headers,
+    )
+    assert resp.status_code == 200
     body = resp.json()
-    chunk_id = body["chunkId"]
-    uuid.UUID(chunk_id)  # valid UUID
-    assert body["status"] == "processing"
+    assert body["id"] == sample_recording_id
+    assert body["status"] == "pending"
 
     # 2. Wait for background task to complete
-    #    BackgroundTasks in ASGI test transport run after response is sent
     await asyncio.sleep(0.5)
 
     # 3. Retrieve transcripts
@@ -42,105 +45,123 @@ async def test_full_ingest_and_retrieve(
     assert resp.status_code == 200
     body = resp.json()
     assert body["hasMore"] is False
-    segments = body["segments"]
-    assert len(segments) == 2
+    transcripts = body["transcripts"]
+    assert len(transcripts) == 2
 
-    # 4. Verify segment content (from Deepgram mock)
-    assert segments[0]["text"] == "こんにちは"
-    assert segments[1]["text"] == "世界。"
-    assert segments[0]["speaker"] == "SPEAKER_00"
+    # 4. Verify transcript content (from Deepgram mock)
+    assert transcripts[0]["text"] == "こんにちは"
+    assert transcripts[1]["text"] == "世界。"
+    assert transcripts[0]["speaker"] == "SPEAKER_00"
 
-    # 5. Verify absolute timestamps are after chunk_start
-    chunk_start = datetime.fromisoformat(chunk_headers["X-Chunk-Start"])
-    seg_start = datetime.fromisoformat(segments[0]["start_ts"])
-    assert seg_start > chunk_start
+    # 5. Verify absolute timestamps are after recording start
+    recording_start = datetime.fromisoformat(recording_headers["X-Start-Ts"])
+    transcript_start = datetime.fromisoformat(transcripts[0]["start_ts"])
+    assert transcript_start > recording_start
 
-    # 6. Verify chunk_id linkage
-    assert segments[0]["chunk_id"] == chunk_id
+    # 6. Verify recording_id linkage
+    assert transcripts[0]["recording_id"] == sample_recording_id
 
 
-async def test_idempotent_ingest(
+async def test_idempotent_put(
     client: AsyncClient,
     deepgram_mock,
-    chunk_headers: dict,
+    recording_headers: dict,
     sample_session_id: str,
+    sample_recording_id: str,
 ):
-    """Duplicate POST with same session_id + chunk_index → no duplicate segments."""
-    resp1 = await client.post("/api/chunks", content=b"\x00" * 256, headers=chunk_headers)
-    assert resp1.status_code == 202
+    """Duplicate PUT with same recording_id -> returns existing status, no duplicate transcripts."""
+    resp1 = await client.put(
+        f"/api/recordings/{sample_recording_id}",
+        content=b"\x00" * 256,
+        headers=recording_headers,
+    )
+    assert resp1.status_code == 200
     await asyncio.sleep(0.5)
 
-    resp2 = await client.post("/api/chunks", content=b"\x00" * 256, headers=chunk_headers)
-    assert resp2.status_code == 202
-    await asyncio.sleep(0.5)
+    # Second PUT: recording already exists, should return current status without re-processing
+    resp2 = await client.put(
+        f"/api/recordings/{sample_recording_id}",
+        content=b"\x00" * 256,
+        headers=recording_headers,
+    )
+    assert resp2.status_code == 200
+    assert resp2.json()["id"] == sample_recording_id
+    # Status should be transcribed since background task completed
+    assert resp2.json()["status"] == "transcribed"
 
     resp = await client.get(f"/api/transcripts?session_id={sample_session_id}")
-    segments = resp.json()["segments"]
-    # First insert creates segments; second is ON CONFLICT DO NOTHING,
-    # but background task still runs on the new chunk_id.
-    # Segments from second chunk_id are also inserted (different chunk_id).
-    # This is acceptable — dedup is at chunk level, not segment level.
-    assert len(segments) >= 2
+    transcripts = resp.json()["transcripts"]
+    # Only 2 transcripts from the single processing run
+    assert len(transcripts) == 2
 
 
-async def test_multiple_chunks_ordering(
+async def test_multiple_recordings_ordering(
     client: AsyncClient,
     deepgram_mock,
     sample_session_id: str,
 ):
-    """Multiple chunks → segments ordered by absolute timestamp."""
+    """Multiple recordings -> transcripts ordered by absolute timestamp."""
     t0 = datetime(2025, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
     t1 = datetime(2025, 6, 1, 12, 1, 0, tzinfo=timezone.utc)
+
+    rec_id_0 = str(uuid.uuid4())
+    rec_id_1 = str(uuid.uuid4())
 
     headers_0 = {
         "Content-Type": "audio/ogg",
         "X-Session-ID": sample_session_id,
-        "X-Chunk-Index": "0",
-        "X-Chunk-Start": t0.isoformat(),
-        "X-Chunk-End": t1.isoformat(),
+        "X-Filename": "Recording_0.opus",
+        "X-Start-Ts": t0.isoformat(),
+        "X-End-Ts": t1.isoformat(),
+        "X-Duration": "60.0",
         "X-Sample-Rate": "16000",
     }
     headers_1 = {
         **headers_0,
-        "X-Chunk-Index": "1",
-        "X-Chunk-Start": t1.isoformat(),
-        "X-Chunk-End": datetime(2025, 6, 1, 12, 2, 0, tzinfo=timezone.utc).isoformat(),
+        "X-Filename": "Recording_1.opus",
+        "X-Start-Ts": t1.isoformat(),
+        "X-End-Ts": datetime(2025, 6, 1, 12, 2, 0, tzinfo=timezone.utc).isoformat(),
     }
 
-    await client.post("/api/chunks", content=b"\x00" * 256, headers=headers_0)
-    await client.post("/api/chunks", content=b"\x00" * 256, headers=headers_1)
+    await client.put(f"/api/recordings/{rec_id_0}", content=b"\x00" * 256, headers=headers_0)
+    await client.put(f"/api/recordings/{rec_id_1}", content=b"\x00" * 256, headers=headers_1)
     await asyncio.sleep(0.5)
 
     resp = await client.get(f"/api/transcripts?session_id={sample_session_id}")
-    segments = resp.json()["segments"]
-    assert len(segments) == 4  # 2 words per chunk × 2 chunks
+    transcripts = resp.json()["transcripts"]
+    assert len(transcripts) == 4  # 2 words per recording x 2 recordings
 
     # Verify chronological ordering
-    timestamps = [datetime.fromisoformat(s["start_ts"]) for s in segments]
+    timestamps = [datetime.fromisoformat(t["start_ts"]) for t in transcripts]
     assert timestamps == sorted(timestamps)
-    # Chunk 1 segments should be ~60s after chunk 0
+    # Recording 1 transcripts should be ~60s after recording 0
     assert (timestamps[2] - timestamps[0]).total_seconds() > 50
 
 
 async def test_after_filter(
     client: AsyncClient,
     deepgram_mock,
-    chunk_headers: dict,
+    recording_headers: dict,
     sample_session_id: str,
+    sample_recording_id: str,
 ):
-    """GET /api/transcripts?after=... filters older segments."""
-    resp = await client.post("/api/chunks", content=b"\x00" * 256, headers=chunk_headers)
+    """GET /api/transcripts?after=... filters older transcripts."""
+    await client.put(
+        f"/api/recordings/{sample_recording_id}",
+        content=b"\x00" * 256,
+        headers=recording_headers,
+    )
     await asyncio.sleep(0.5)
 
-    # Get all segments
+    # Get all transcripts
     resp = await client.get(f"/api/transcripts?session_id={sample_session_id}")
-    all_segments = resp.json()["segments"]
-    assert len(all_segments) == 2
+    all_transcripts = resp.json()["transcripts"]
+    assert len(all_transcripts) == 2
 
-    # Filter: after first segment's start_ts → only second segment
-    after = all_segments[0]["start_ts"]
+    # Filter: after first transcript's start_ts -> only second transcript
+    after = all_transcripts[0]["start_ts"]
     resp = await client.get(f"/api/transcripts?session_id={sample_session_id}&after={after}")
-    filtered = resp.json()["segments"]
+    filtered = resp.json()["transcripts"]
     assert len(filtered) == 1
     assert filtered[0]["text"] == "世界。"
 
