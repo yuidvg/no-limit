@@ -157,8 +157,11 @@ final class TranscriptionService: ObservableObject {
 
         guard !newSegments.isEmpty else { return }
 
-        segments = (segments + newSegments).sorted(by: { $0.startTs < $1.startTs })
-        cursor = segments.last?.startTs
+        let merged = mergeAdjacentSegments(
+            (segments + newSegments).sorted(by: { $0.startTs < $1.startTs })
+        )
+        segments = merged
+        cursor = merged.last?.startTs
 
         log.info("[Transcription] received \(newSegments.count) new segments (total: \(self.segments.count))")
     }

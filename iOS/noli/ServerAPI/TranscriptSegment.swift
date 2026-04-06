@@ -34,3 +34,35 @@ struct TranscriptsResponse: Codable, Sendable {
     let transcripts: [TranscriptSegment]
     let hasMore: Bool
 }
+
+// MARK: - Read-side projection: merge word-level segments into utterances
+
+/// Merge consecutive segments with the same speaker and small time gap.
+/// Pure function: sorted input → merged output. Works on both legacy
+/// word-level data and new utterance-level data (no-op if already merged).
+func mergeAdjacentSegments(
+    _ segments: [TranscriptSegment],
+    maxGap: TimeInterval = 2.0
+) -> [TranscriptSegment] {
+    segments.reduce(into: [TranscriptSegment]()) { result, segment in
+        guard let last = result.last,
+              last.speaker == segment.speaker,
+              last.recordingId == segment.recordingId,
+              segment.startTs.timeIntervalSince(last.endTs) < maxGap
+        else {
+            result.append(segment)
+            return
+        }
+        // Merge: extend last segment with this one's text and endTs
+        result[result.count - 1] = TranscriptSegment(
+            id: last.id,
+            recordingId: last.recordingId,
+            sessionId: last.sessionId,
+            speaker: last.speaker,
+            text: last.text + segment.text,
+            startTs: last.startTs,
+            endTs: segment.endTs,
+            confidence: min(last.confidence, segment.confidence)
+        )
+    }
+}
