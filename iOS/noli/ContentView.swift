@@ -24,96 +24,66 @@ struct ContentView: View {
     @State var selectedDevice: UserDevice?
     @State var wearable: WearableDevice?
 
-    @State var isShowingSettings = false
-
     @Query var devices: [UserDevice]
     @State var isSelectingDevice = false
 
     var body: some View {
-        NavigationStack {
-            VStack {
-
-                // NOTE: have this in a private view
-                // NOTE: have row more stable, format / icon locations should be
-                // identical irrelevant of state, going a bit all over the place
-
-                if let selectedDevice {
-                    DeviceStatusHeader(
-                        device: selectedDevice,
-                        wearable: wearable,
-                        bleManager: bleManager,
-                        showDevicePicker: devices.count > 1,
-                        onPickDevice: { isSelectingDevice = true }
-                    )
-                } else {
-                    Text("No recording device selected")
-                    Text("Go to Settings to select one")
-                }
-                if selectedDevice != nil, wearable != nil {
-                    CaptureStatusView(recordingManager: recordingManager)
-                }
-                // SD Card Sync UI
-                if let friend = wearable as? Friend {
-                    StorageSyncSection(
-                        friend: friend,
-                        syncManager: storageSyncManager,
-                        bleManager: bleManager
-                    )
-                }
-                // Live transcription timeline
-                if recordingManager.isSessionActive {
-                    TranscriptionTimelineView(transcriptionService: transcriptionService)
-                        .frame(maxHeight: 240)
-                }
-                Spacer()
-                RecordingsListView(recordingManager: recordingManager, syncService: recordingSyncService)
+        TabView {
+            // MARK: - Status Tab
+            NavigationStack {
+                StatusTab(
+                    selectedDevice: selectedDevice,
+                    wearable: wearable,
+                    bleManager: bleManager,
+                    recordingManager: recordingManager,
+                    storageSyncManager: storageSyncManager,
+                    devices: devices,
+                    onPickDevice: { isSelectingDevice = true }
+                )
+                .navigationTitle("Status")
             }
-            .toolbar {
-                #if os(iOS)
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        isShowingSettings.toggle()
-                    } label: {
-                        Label("Settings", systemImage: "gear")
-                    }
-                }
-                ToolbarItemGroup {
-                    ConnectionIndicator(status: bleManager.status)
-                }
-                #endif
+            .tabItem { Label("Status", systemImage: "antenna.radiowaves.left.and.right") }
+
+            // MARK: - Recordings Tab
+            NavigationStack {
+                RecordingsListView(
+                    recordingManager: recordingManager,
+                    syncService: recordingSyncService
+                )
+                .navigationTitle("Recordings")
             }
+            .tabItem { Label("Recordings", systemImage: "list.bullet") }
+
+            // MARK: - Transcription Tab
+            NavigationStack {
+                TranscriptionTimelineView(transcriptionService: transcriptionService)
+                    .navigationTitle("Transcription")
+            }
+            .tabItem { Label("Transcription", systemImage: "text.quote") }
+
+            // MARK: - Settings Tab
+            NavigationStack {
+                SettingsTab(
+                    bleManager: bleManager,
+                    recordingManager: recordingManager,
+                    onServerURLChanged: { configureServerURL() }
+                )
+                .navigationTitle("Settings")
+            }
+            .tabItem { Label("Settings", systemImage: "gear") }
         }
-        .padding(10)
-        .sheet(isPresented: $isShowingSettings, onDismiss: {
-            checkSelectedDeviceFromConfiguration()
-            configureServerURL()
-        }, content: {
-            SettingsView(bleManager: bleManager, isShowingSettings: $isShowingSettings)
-        })
         .sheet(isPresented: $isSelectingDevice) {
-            List {
-                ForEach(devices) { device in
-                    Button {
-                        do {
-                            let configuration = try getOrCreateConfiguration(modelContext: modelContext)
-                            configuration.selectedDevice = device
-                            checkSelectedDeviceFromConfiguration()
-                        } catch {
-                            print(error.localizedDescription)
-                        }
-                        isSelectingDevice = false
-                    } label: {
-                        HStack {
-                            Text(device.name)
-                            if device == selectedDevice {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
+            DevicePickerSheet(
+                devices: devices,
+                selectedDevice: selectedDevice,
+                modelContext: modelContext,
+                onSelect: { device in
+                    (try? getOrCreateConfiguration(modelContext: modelContext))
+                        .map { $0.selectedDevice = device }
+                    checkSelectedDeviceFromConfiguration()
+                    isSelectingDevice = false
                 }
-            }
-            .presentationDetents([.medium])
+            )
         }
         .onChange(of: bleManager.status) {
             switch bleManager.status {
@@ -138,11 +108,13 @@ struct ContentView: View {
         .onChange(of: scenePhase) {
             log.info("[App] scenePhase → \(String(describing: scenePhase))")
             FileLogger.shared.log("scenePhase → \(scenePhase)", category: "App")
-            scenePhase == .active
-                ? { recordingSyncService.resume(); transcriptionService.resume() }()
-                : scenePhase == .background
-                    ? { recordingSyncService.pause(); transcriptionService.pause() }()
-                    : ()
+            if scenePhase == .active {
+                recordingSyncService.resume()
+                transcriptionService.resume()
+            } else if scenePhase == .background {
+                recordingSyncService.pause()
+                transcriptionService.pause()
+            }
         }
         .onAppear {
             recordingManager.bleManager = bleManager
@@ -184,7 +156,6 @@ struct ContentView: View {
     private func configureServerURL() {
         let serverName = (try? getOrCreateConfiguration(modelContext: modelContext))?.serverName
         let url = serverName.flatMap(URL.init(string:))
-        print("[configureServerURL] serverName=\(serverName ?? "nil") url=\(url?.absoluteString ?? "nil")")
         recordingSyncService.serverBaseURL = url
         transcriptionService.serverBaseURL = url
     }
@@ -197,6 +168,189 @@ struct ContentView: View {
     private func disconnect() {
         bleManager.disconnect()
         wearable = nil
+    }
+}
+
+// MARK: - Status Tab
+
+private struct StatusTab: View {
+    let selectedDevice: UserDevice?
+    let wearable: WearableDevice?
+    @ObservedObject var bleManager: BLEManager
+    @ObservedObject var recordingManager: RecordingManager
+    @ObservedObject var storageSyncManager: StorageSyncManager
+    let devices: [UserDevice]
+    let onPickDevice: () -> Void
+
+    var body: some View {
+        VStack {
+            if let selectedDevice {
+                DeviceStatusHeader(
+                    device: selectedDevice,
+                    wearable: wearable,
+                    bleManager: bleManager,
+                    showDevicePicker: devices.count > 1,
+                    onPickDevice: onPickDevice
+                )
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text("No device selected")
+                        .font(.headline)
+                    Text("Go to Settings to add a device")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, 40)
+            }
+            if selectedDevice != nil, wearable != nil {
+                CaptureStatusView(recordingManager: recordingManager)
+            }
+            if let friend = wearable as? Friend {
+                StorageSyncSection(
+                    friend: friend,
+                    syncManager: storageSyncManager,
+                    bleManager: bleManager
+                )
+            }
+            Spacer()
+            HStack {
+                ConnectionIndicator(status: bleManager.status)
+                Spacer()
+            }
+            .padding(.horizontal)
+        }
+        .padding(10)
+    }
+}
+
+// MARK: - Settings Tab
+
+private struct SettingsTab: View {
+    @ObservedObject var bleManager: BLEManager
+    @ObservedObject var recordingManager: RecordingManager
+    let onServerURLChanged: () -> Void
+
+    @State private var settingScreens: [SettingScreen] = []
+    @State private var selectedDevice: UserDevice?
+    @State private var editedDevice: UserDevice?
+    @State private var serverName = ""
+
+    @Environment(\.modelContext) var modelContext
+    @Query var devices: [UserDevice]
+
+    var body: some View {
+        List {
+            Section("Wearable devices") {
+                ForEach(devices) { device in
+                    HStack {
+                        Text(device.name)
+                        Spacer()
+                        Button {
+                            editedDevice = device
+                            settingScreens = [.editDevice]
+                        } label: {
+                            Image(systemName: "info")
+                        }
+                    }
+                }
+                .onDelete(perform: deleteDevice)
+                Button("Add", action: addDevice)
+            }
+
+            Section("Server") {
+                TextField("Server URL", text: $serverName)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .onChange(of: serverName) {
+                        (try? getOrCreateConfiguration(modelContext: modelContext))
+                            .map { $0.serverName = serverName }
+                        onServerURLChanged()
+                    }
+            }
+
+            Section("Database") {
+                Button("Sync DB") {
+                    recordingManager.syncDatabase(modelContext: modelContext)
+                }
+                Button("List recordings") {
+                    recordingManager.listRecordings(modelContext: modelContext)
+                }
+            }
+        }
+        .navigationDestination(for: SettingScreen.self) { screen in
+            switch screen {
+            case .addDevice:
+                WearableDeviceSelectionView(selectedDevice: $selectedDevice)
+            case .editDevice:
+                EditUserDeviceView(userDevice: $editedDevice)
+            }
+        }
+        .onChange(of: selectedDevice) {
+            selectedDevice.map { device in
+                modelContext.insert(device)
+                self.selectedDevice = nil
+                (try? getOrCreateConfiguration(modelContext: modelContext)).map { config in
+                    config.selectedDevice = config.selectedDevice ?? device
+                }
+            }
+        }
+        .task {
+            let name = (try? getOrCreateConfiguration(modelContext: modelContext))?.serverName
+            serverName = name ?? ""
+        }
+    }
+
+    enum SettingScreen: Hashable {
+        case addDevice
+        case editDevice
+    }
+
+    private func addDevice() {
+        settingScreens = [.addDevice]
+    }
+
+    private func deleteDevice(_ indexSet: IndexSet) {
+        indexSet.forEach { index in
+            let device = devices[index]
+            modelContext.delete(device)
+            (try? getOrCreateConfiguration(modelContext: modelContext)).map { config in
+                if config.selectedDevice == device {
+                    bleManager.disconnect()
+                    config.selectedDevice = devices.first { $0 != device }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Device Picker Sheet
+
+private struct DevicePickerSheet: View {
+    let devices: [UserDevice]
+    let selectedDevice: UserDevice?
+    let modelContext: ModelContext
+    let onSelect: (UserDevice) -> Void
+
+    var body: some View {
+        List {
+            ForEach(devices) { device in
+                Button {
+                    onSelect(device)
+                } label: {
+                    HStack {
+                        Text(device.name)
+                        if device == selectedDevice {
+                            Spacer()
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 
