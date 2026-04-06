@@ -47,7 +47,6 @@ func mergeAdjacentSegments(
     segments.reduce(into: [TranscriptSegment]()) { result, segment in
         guard let last = result.last,
               last.speaker == segment.speaker,
-              last.recordingId == segment.recordingId,
               segment.startTs.timeIntervalSince(last.endTs) < maxGap
         else {
             result.append(segment)
