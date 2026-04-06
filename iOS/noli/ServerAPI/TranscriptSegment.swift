@@ -42,7 +42,7 @@ struct TranscriptsResponse: Codable, Sendable {
 /// word-level data and new utterance-level data (no-op if already merged).
 func mergeAdjacentSegments(
     _ segments: [TranscriptSegment],
-    maxGap: TimeInterval = 2.0
+    maxGap: TimeInterval = 10.0
 ) -> [TranscriptSegment] {
     segments.reduce(into: [TranscriptSegment]()) { result, segment in
         guard let last = result.last,
