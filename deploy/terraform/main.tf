@@ -29,15 +29,15 @@ data "sops_file" "secrets" {
   source_file = "${path.module}/../secrets/secrets.yaml"
 }
 
-# --- NixOS AMI (ARM64) ---
+# --- NixOS AMI (ARM64, Determinate Systems) ---
 
 data "aws_ami" "nixos" {
   most_recent = true
-  owners      = ["427812963091"] # NixOS community AMIs
+  owners      = ["535002876703"]
 
   filter {
     name   = "name"
-    values = ["nixos/24.11*"]
+    values = ["determinate/nixos/*aarch64-linux*"]
   }
   filter {
     name   = "architecture"
@@ -98,6 +98,8 @@ resource "aws_instance" "noli" {
   key_name               = aws_key_pair.deploy.key_name
   vpc_security_group_ids = [aws_security_group.noli.id]
 
+  associate_public_ip_address = true
+
   root_block_device {
     volume_size = 30
     volume_type = "gp3"
@@ -106,13 +108,6 @@ resource "aws_instance" "noli" {
   tags = {
     Name = "noli-server"
   }
-}
-
-# --- Elastic IP ---
-
-resource "aws_eip" "noli" {
-  instance = aws_instance.noli.id
-  domain   = "vpc"
 }
 
 # --- Cloudflare DNS ---
@@ -124,7 +119,7 @@ data "cloudflare_zone" "plural_reality" {
 resource "cloudflare_record" "noli" {
   zone_id = data.cloudflare_zone.plural_reality.id
   name    = "noli"
-  content = aws_eip.noli.public_ip
+  content = aws_instance.noli.public_ip
   type    = "A"
   proxied = true
 }

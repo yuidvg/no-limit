@@ -1,5 +1,5 @@
 output "server_ip" {
-  value = aws_eip.noli.public_ip
+  value = aws_instance.noli.public_ip
 }
 
 output "server_dns" {
