@@ -42,6 +42,7 @@ enum StorageCommand {
 
 enum SyncEffect: Equatable, Sendable {
     case flush([Data])
+    case materializeSegment
     case sendHeartbeat
     case transferComplete
     case terminal(StorageSyncState)
@@ -72,6 +73,7 @@ private let controlActions: [UInt8: SyncEffect] = [
 
 private let heartbeatInterval = 80
 private let flushThreshold = 500
+private let segmentFrameLimit = 15_000  // 5 minutes @ 20ms/frame
 
 private func parseStorageTLVBlock(_ block: Data) -> [Data] {
     var frames: [Data] = []
@@ -111,10 +113,12 @@ private func reduceDataBlock(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumu
     let newReceived = acc.receivedBytes + 440
     let newFrameCount = acc.frameCount + frames.count
 
-    let shouldFlush = newPending.count >= flushThreshold
+    let crossedBoundary = (acc.frameCount / segmentFrameLimit) != (newFrameCount / segmentFrameLimit)
+    let shouldFlush = crossedBoundary || newPending.count >= flushThreshold
     let shouldHeartbeat = newHeartbeat >= heartbeatInterval
 
     let flushEffect: [SyncEffect] = shouldFlush ? [.flush(newPending)] : []
+    let rotateEffect: [SyncEffect] = crossedBoundary ? [.materializeSegment] : []
     let heartbeatEffect: [SyncEffect] = shouldHeartbeat ? [.sendHeartbeat] : []
 
     return SyncAccumulator(
@@ -122,7 +126,7 @@ private func reduceDataBlock(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumu
         frameCount: newFrameCount,
         heartbeatCounter: shouldHeartbeat ? 0 : newHeartbeat,
         pendingFrames: shouldFlush ? [] : newPending,
-        effects: flushEffect + heartbeatEffect
+        effects: flushEffect + rotateEffect + heartbeatEffect
     )
 }
 

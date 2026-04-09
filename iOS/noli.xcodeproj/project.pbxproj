@@ -62,6 +62,8 @@
 		BAC200012FA0000000000001 /* TranscriptSegment.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAC200022FA0000000000001 /* TranscriptSegment.swift */; };
 		BAC200032FA0000000000002 /* TranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAC200042FA0000000000002 /* TranscriptionService.swift */; };
 		BAC200052FA0000000000003 /* TranscriptionTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAC200062FA0000000000003 /* TranscriptionTimelineView.swift */; };
+		BAD300012FB0000000000001 /* FrameJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAD300022FB0000000000001 /* FrameJournal.swift */; };
+		BAD300032FB0000000000002 /* SDSegmentProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAD300042FB0000000000002 /* SDSegmentProjection.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -142,6 +144,8 @@
 		BAC200022FA0000000000001 /* TranscriptSegment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptSegment.swift; sourceTree = "<group>"; };
 		BAC200042FA0000000000002 /* TranscriptionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionService.swift; sourceTree = "<group>"; };
 		BAC200062FA0000000000003 /* TranscriptionTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionTimelineView.swift; sourceTree = "<group>"; };
+		BAD300022FB0000000000001 /* FrameJournal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameJournal.swift; sourceTree = "<group>"; };
+		BAD300042FB0000000000002 /* SDSegmentProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SDSegmentProjection.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -194,8 +198,10 @@
 			children = (
 				9157F0312C3838F300F4A5C6 /* ConfigurationRepository.swift */,
 				9157F02F2C38373A00F4A5C6 /* Configuration.swift */,
+				BAD300022FB0000000000001 /* FrameJournal.swift */,
 				91EFC56C2BDF68520098D265 /* Recording.swift */,
 				BA9A32C02F80000000000001 /* OggOpusWriter.swift */,
+				BAD300042FB0000000000002 /* SDSegmentProjection.swift */,
 				91C5903C2C33E1D600721380 /* UserDevice.swift */,
 			);
 			path = Storage;
@@ -551,6 +557,8 @@
 				BAC200012FA0000000000001 /* TranscriptSegment.swift in Sources */,
 				BAC200032FA0000000000002 /* TranscriptionService.swift in Sources */,
 				BAC200052FA0000000000003 /* TranscriptionTimelineView.swift in Sources */,
+				BAD300012FB0000000000001 /* FrameJournal.swift in Sources */,
+				BAD300032FB0000000000002 /* SDSegmentProjection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

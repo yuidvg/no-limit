@@ -205,10 +205,17 @@ class Recording: Identifiable {
     }
 
     func closeRecording() -> RecordingExportSummary? {
-        let fileDuration = oggWriter.map(\.duration)
-            ?? (sampleRate > 0 ? Double(writtenSampleCount) / sampleRate : nil)
+        // Derive from SSOT: Opus → oggWriter, WAV → writtenSampleCount.
+        // No cross-source dependency — impossible for counts to drift.
+        let (fileDuration, sampleCount): (Double?, Int) = oggWriter.map { writer in
+            let samplesPerFrame = Int(sampleRate * 0.02)
+            return (writer.duration, writer.frameCount * samplesPerFrame)
+        } ?? (
+            sampleRate > 0 ? Double(writtenSampleCount) / sampleRate : nil,
+            writtenSampleCount
+        )
         let summary = fileDuration.map {
-            RecordingExportSummary(fileDuration: $0, sampleCount: writtenSampleCount)
+            RecordingExportSummary(fileDuration: $0, sampleCount: sampleCount)
         }
         duration = fileDuration.map { Duration.seconds($0) }
         try? oggWriter?.finalize()

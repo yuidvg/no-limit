@@ -15,72 +15,8 @@ extension StorageSyncManager {
             state = .error("Codec initialization failed")
             return nil
         }
-
         codec = newCodec
         return newCodec
-    }
-
-    func makeOutputFile(codec: Codec, isOpus: Bool) -> (url: URL, file: AVAudioFile?)? {
-        let ext = isOpus ? "opus" : "wav"
-        // Use estimated capture start for filename (when available),
-        // falling back to transfer time.
-        let captureDate = estimatedCaptureStart ?? Date()
-        let filename = "\(recordingTimestamp(captureDate))-sd.\(ext)"
-        let fileURL = RecordingManager.getDocumentsDirectory().appendingPathComponent(filename)
-
-        // Opus: write raw frames to Ogg container (no decode needed)
-        guard !isOpus else {
-            guard let writer = try? OggOpusWriter(
-                url: fileURL,
-                sampleRate: UInt32(codec.sampleRate)
-            ) else {
-                log.error("[SDSync] Failed to create Ogg output file")
-                state = .error("File creation failed")
-                return nil
-            }
-            oggWriter = writer
-            return (fileURL, nil)
-        }
-
-        // PCM/MuLaw: decode to WAV
-        guard
-            let format = AVAudioFormat(
-                commonFormat: .pcmFormatInt16,
-                sampleRate: codec.sampleRate,
-                channels: 1,
-                interleaved: false
-            ),
-            let file = try? AVAudioFile(
-                forWriting: fileURL,
-                settings: format.settings,
-                commonFormat: .pcmFormatInt16,
-                interleaved: false
-            )
-        else {
-            log.error("[SDSync] Failed to create WAV output file")
-            state = .error("File creation failed")
-            return nil
-        }
-
-        recordingFile = file
-        return (fileURL, file)
-    }
-
-    func attachObservation(fileURL: URL) {
-        let sharedObservation = observationProvider?.activeRecordingObservation
-        let observation = sharedObservation
-            ?? RecordingObservationSession(journalURL: fileURL.recordingFactsJournalURL())
-        activeObservation = observation
-        usesStandaloneObservation = sharedObservation == nil
-
-        if usesStandaloneObservation {
-            observation.append(
-                .sessionStarted(
-                    sessionID: observation.sessionID,
-                    eventTime: .now(at: syncStartedAt)
-                )
-            )
-        }
     }
 
     func makeSubscription(
@@ -120,211 +56,129 @@ extension StorageSyncManager {
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
             guard let self, self.state == .syncing, self.progress.receivedBytes == 0 else { return }
             self.log.error("[SDSync] Timeout: no data received within 10 seconds")
-            self.appendStandaloneSessionEndedFact()
             self.tearDown()
             self.state = .error("Timeout: no data received")
         }
     }
 
+    // MARK: - Effect dispatch
+
     func executeEffects(_ acc: SyncAccumulator) {
         acc.effects.forEach { effect in
             switch effect {
             case .flush(let frames):
-                flushFramesToDisk(frames).map { metrics in
-                    appendChunkCapturedFact(metrics, at: Date())
-                }
+                appendToJournal(frames)
+            case .materializeSegment:
+                materializeSegment()
             case .sendHeartbeat:
-                // Throttle: delay heartbeat to yield BLE bandwidth to live audio.
-                // Firmware pauses at 100 packets without heartbeat, so this
-                // creates a burst-pause cycle that prevents supervision timeout.
-                let bytes = acc.receivedBytes
-                let frames = acc.frameCount
-                log.debug("[SDSync] Heartbeat at \(bytes) bytes, \(frames) frames (delayed 200ms)")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                    self?.characteristicUUID.map { uuid in
-                        self?.bleManager?.writeValue(
-                            data: StorageCommand.build(command: StorageCommand.heartbeat),
-                            forCharacteristic: uuid
-                        )
-                    }
-                }
+                sendDelayedHeartbeat(acc: acc)
             case .transferComplete:
-                let elapsed = Date().timeIntervalSince(syncStartedAt)
-                let rate = elapsed > 0 ? Double(acc.receivedBytes) / elapsed / 1024.0 : 0
-                let audioDur = cumulativeAudioDuration
-                let calibBps = audioDur > 0 ? Double(totalBytes - startOffset) / audioDur : 0
-                log.info(
-                    """
-                    [SDSync] Done: \(acc.frameCount) frames, \(acc.receivedBytes) bytes \
-                    in \(String(format: "%.1f", elapsed))s \
-                    (\(String(format: "%.1f", rate)) KB/s)
-                    """
-                )
-                log.info(
-                    "[SDSync] Audio=\(String(format: "%.1f", audioDur))s calibBps=\(String(format: "%.0f", calibBps))"
-                )
-                characteristicUUID.map { uuid in
-                    bleManager?.writeValue(
-                        data: StorageCommand.build(command: StorageCommand.delete),
-                        forCharacteristic: uuid
-                    )
-                    log.info("[SDSync] DELETE sent after successful transfer")
-                }
-                appendStandaloneSessionEndedFact()
-                appendStandaloneExportFact()
-                tearDown()
-                state = .completed
+                completeTransfer(acc: acc)
             case .terminal(let newState):
-                appendStandaloneSessionEndedFact()
                 tearDown()
                 state = newState
             }
         }
     }
 
-    func flushFramesToDisk(_ frames: [Data]) -> RecordingChunkMetrics? {
-        guard let codec, !frames.isEmpty else { return nil }
+    // MARK: - Journal append (event persistence)
 
-        // Opus path: write raw frames to Ogg container (no decode)
-        if let oggWriter, isOpusCodec {
-            let validFrames = frames.filter { !$0.isEmpty }
-            let skipped = frames.count - validFrames.count
-            if skipped > 0 {
-                log.warning("[SDSync] Skipped \(skipped)/\(frames.count) empty frames")
-            }
-            do {
-                try oggWriter.writeFrames(validFrames)
-                let sampleCount = validFrames.count * Int(codec.sampleRate / 1000 * 20)
-                writtenSampleCount += sampleCount
-                return RecordingChunkMetrics(
-                    byteCount: validFrames.reduce(0) { $0 + $1.count },
-                    sampleCount: sampleCount,
-                    sampleRate: codec.sampleRate
-                )
-            } catch {
-                log.error("[SDSync] Ogg write error: \(error.localizedDescription)")
-                return nil
-            }
-        }
-
-        // PCM/MuLaw path: decode and write WAV
-        guard let recordingFile else { return nil }
-        let decoded = frames.compactMap { try? codec.decode(data: $0) }
-        let skipped = frames.count - decoded.count
+    private func appendToJournal(_ frames: [Data]) {
+        let validFrames = frames.filter { !$0.isEmpty }
+        let skipped = frames.count - validFrames.count
         if skipped > 0 {
-            log.warning("[SDSync] Skipped \(skipped)/\(frames.count) bad frames")
+            log.warning("[SDSync] Skipped \(skipped)/\(frames.count) empty frames")
         }
-
-        let decodedData = decoded.reduce(into: Data()) { $0.append($1) }
-        guard !decodedData.isEmpty else { return nil }
-
         do {
-            let pcmBuffer = try codec.pcmBuffer(decodedData: decodedData)
-            try recordingFile.write(from: pcmBuffer)
-            let sampleCount = Int(pcmBuffer.frameLength)
-            writtenSampleCount += sampleCount
-            return RecordingChunkMetrics(
-                byteCount: frames.reduce(0) { $0 + $1.count },
-                sampleCount: sampleCount,
-                sampleRate: codec.sampleRate
-            )
+            try frameJournal?.append(validFrames)
         } catch {
-            log.error("[SDSync] Write error: \(error.localizedDescription)")
-            return nil
+            log.error("[SDSync] Journal append error: \(error.localizedDescription)")
         }
     }
 
-    func appendChunkCapturedFact(_ metrics: RecordingChunkMetrics, at endTime: Date) {
-        activeObservation.map { observation in
-            let captureStart = estimatedCaptureStart
-                .map { $0.addingTimeInterval(cumulativeAudioDuration) }
-                ?? Date(timeInterval: -metrics.duration, since: endTime)
-            let captureEnd = captureStart.addingTimeInterval(metrics.duration)
-            cumulativeAudioDuration += metrics.duration
+    // MARK: - Segment materialization (journal → projection)
 
-            let basis: RecordingCaptureClockEstimationBasis = disconnectedAt != nil
-                ? .disconnectTimestamp
-                : estimatedCaptureStart != nil
-                    ? .storageBytesEstimate
-                    : .storageTransferCompletion
+    func materializeSegment() {
+        guard let journal = frameJournal, journal.frameCount > 0,
+              let codec else { return }
+        do {
+            let frames = try journal.readAll()
+            let ext = isOpusCodec ? "opus" : "wav"
+            let metadata = computeSDSegmentMetadata(
+                frameCount: frames.count,
+                endTime: Date(),
+                fileExtension: ext
+            )
 
-            observation.append(
-                .chunkCaptured(
-                    sessionID: observation.sessionID,
-                    source: .sdSync,
-                    captureRange: RecordingTimeRange(
-                        startedAt: captureStart,
-                        endedAt: captureEnd
-                    ),
-                    captureClock: .estimated(captureStart, basis: basis),
-                    byteCount: metrics.byteCount,
-                    sampleCount: metrics.sampleCount
+            let duration = isOpusCodec
+                ? materializeOggFile(at: metadata.fileURL, frames: frames, sampleRate: UInt32(codec.sampleRate))
+                : materializeWavFile(at: metadata.fileURL, frames: frames, codec: codec)
+                    .map { Double($0) / codec.sampleRate }
+
+            guard let duration else {
+                log.error("[SDSync] Materialization failed")
+                return
+            }
+
+            onSegmentCompleted?(metadata.filename, duration)
+            try frameJournal?.clear()
+            log.info("[SDSync] Materialized → \(metadata.filename) (\(String(format: "%.1f", duration))s)")
+        } catch {
+            log.error("[SDSync] Materialize error: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Heartbeat
+
+    private func sendDelayedHeartbeat(acc: SyncAccumulator) {
+        log.debug("[SDSync] Heartbeat at \(acc.receivedBytes)B \(acc.frameCount)f (200ms delay)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            self?.characteristicUUID.map { uuid in
+                self?.bleManager?.writeValue(
+                    data: StorageCommand.build(command: StorageCommand.heartbeat),
+                    forCharacteristic: uuid
                 )
-            )
+            }
         }
     }
 
-    func appendStandaloneInterruptionFact(reason: RecordingInterruptionReason) {
-        guard usesStandaloneObservation, let observation = activeObservation else { return }
-        observation.append(
-            .interruptionStarted(
-                sessionID: observation.sessionID,
-                eventTime: .now(),
-                reason: reason
+    // MARK: - Transfer complete
+
+    private func completeTransfer(acc: SyncAccumulator) {
+        let elapsed = Date().timeIntervalSince(syncStartedAt)
+        let rate = elapsed > 0 ? Double(acc.receivedBytes) / elapsed / 1024.0 : 0
+        let elapsedStr = String(format: "%.1f", elapsed)
+        let rateStr = String(format: "%.1f", rate)
+        log.info("[SDSync] Done: \(acc.frameCount)f \(acc.receivedBytes)B \(elapsedStr)s \(rateStr)KB/s")
+        materializeSegment()
+        characteristicUUID.map { uuid in
+            bleManager?.writeValue(
+                data: StorageCommand.build(command: StorageCommand.delete),
+                forCharacteristic: uuid
             )
-        )
+        }
+        tearDown()
+        state = .completed
     }
 
-    func appendStandaloneSessionEndedFact() {
-        guard usesStandaloneObservation, let observation = activeObservation else { return }
-        observation.append(
-            .sessionEnded(
-                sessionID: observation.sessionID,
-                eventTime: .now()
-            )
-        )
-    }
-
-    func appendStandaloneExportFact() {
-        guard
-            usesStandaloneObservation,
-            let observation = activeObservation,
-            let codec
-        else { return }
-
-        let fileDuration = oggWriter.map(\.duration)
-            ?? (codec.sampleRate > 0 ? Double(writtenSampleCount) / codec.sampleRate : 0)
-        observation.append(
-            .exportFinalized(
-                sessionID: observation.sessionID,
-                eventTime: .now(),
-                fileDuration: fileDuration,
-                sampleCount: writtenSampleCount
-            )
-        )
-    }
+    // MARK: - Progress
 
     func publishProgress(_ acc: SyncAccumulator) {
         let unsyncedTotal = totalBytes > startOffset ? totalBytes - startOffset : 0
-        let newProgress = StorageSyncProgress(
-            totalBytes: unsyncedTotal,
-            receivedBytes: acc.receivedBytes,
-            frameCount: acc.frameCount,
-            startedAt: syncStartedAt
+        progress = StorageSyncProgress(
+            totalBytes: unsyncedTotal, receivedBytes: acc.receivedBytes,
+            frameCount: acc.frameCount, startedAt: syncStartedAt
         )
-        progress = newProgress
-
         if acc.receivedBytes > 0, acc.receivedBytes % (440 * 2273) < 440 {
-            log.info(
-                """
-                [SDSync] Progress: \(acc.receivedBytes) bytes, \(acc.frameCount) frames, \
-                \(String(format: "%.1f%%", newProgress.fractionComplete * 100))
-                """
-            )
+            let pct = String(format: "%.1f%%", progress.fractionComplete * 100)
+            log.info("[SDSync] Progress: \(acc.receivedBytes)B \(acc.frameCount)f \(pct)")
         }
     }
 
+    // MARK: - Teardown
+
     func flushAndTearDown() {
+        materializeSegment()
         tearDown()
     }
 
@@ -334,16 +188,12 @@ extension StorageSyncManager {
         storageObserver?.cancel()
         storageObserver = nil
         characteristicUUID.map { bleManager?.setNotify(enabled: false, forCharacteristics: $0) }
-        try? oggWriter?.finalize()
-        oggWriter = nil
-        recordingFile = nil
+        frameJournal = nil
         codec = nil
         isOpusCodec = false
         characteristicUUID = nil
         activeObservation = nil
         usesStandaloneObservation = false
-        writtenSampleCount = 0
-        cumulativeAudioDuration = 0
         // disconnectedAt is intentionally preserved — used by next sync
     }
 }

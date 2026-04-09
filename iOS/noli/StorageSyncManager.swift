@@ -19,36 +19,20 @@ final class StorageSyncManager: ObservableObject {
     var subscription: AnyCancellable?
     var storageObserver: AnyCancellable?
     var codec: Codec?
-    var recordingFile: AVAudioFile?
-    var oggWriter: OggOpusWriter?
     var isOpusCodec = false
     var characteristicUUID: CBUUID?
     weak var bleManager: BLEManager?
     weak var observationProvider: (any RecordingObservationProviding)?
     var activeObservation: RecordingObservationSession?
     var usesStandaloneObservation = false
-    var writtenSampleCount = 0
+    var frameJournal: FrameJournal?
     var totalBytes: UInt32 = 0
     var startOffset: UInt32 = 0
     var syncStartedAt = Date()
     var disconnectedAt: Date?
-    var cumulativeAudioDuration: TimeInterval = 0
 
-    /// Estimated capture start for the current SD sync.
-    /// Uses disconnect timestamp when available (precise),
-    /// falls back to byte-based estimation.
-    var estimatedCaptureStart: Date? {
-        guard totalBytes > startOffset else { return nil }
-        let unsyncedBytes = totalBytes - startOffset
-        return disconnectedAt
-            ?? syncStartedAt.addingTimeInterval(
-                -Double(unsyncedBytes) / Self.estimatedBytesPerSecond
-            )
-    }
-
-    // Calibrated from observed sync data:
-    // 1,557,600 bytes ≈ 195 sec → ~7,988 bytes/sec
-    static let estimatedBytesPerSecond: Double = 7988.0
+    /// Called with (filename, duration) of each materialized segment.
+    var onSegmentCompleted: ((String, TimeInterval) -> Void)?
 
     func handleReconnect(friend: Friend, bleManager: BLEManager) {
         storageObserver?.cancel()
@@ -107,17 +91,14 @@ final class StorageSyncManager: ObservableObject {
         self.totalBytes = totalBytes
         self.startOffset = offset
         self.syncStartedAt = Date()
-        self.writtenSampleCount = 0
-        self.cumulativeAudioDuration = 0
-
         self.isOpusCodec = codecType.isOpus
 
-        guard
-            let newCodec = makeCodec(codecType),
-            let output = makeOutputFile(codec: newCodec, isOpus: codecType.isOpus)
-        else { return }
+        guard makeCodec(codecType) != nil else { return }
 
-        attachObservation(fileURL: output.url)
+        let journalURL = RecordingManager.getDocumentsDirectory()
+            .appendingPathComponent("sd-sync-journal.bin")
+        frameJournal = FrameJournal(url: journalURL)
+
         beginTransfer(bleManager: bleManager, characteristicUUID: characteristicUUID, offset: offset)
         scheduleTimeoutGuard()
 
@@ -129,13 +110,8 @@ final class StorageSyncManager: ObservableObject {
         )
 
         let unsyncedBytes = totalBytes > offset ? totalBytes - offset : 0
-        let captureDesc = estimatedCaptureStart.map { "\($0)" } ?? "unknown"
-        let basis = disconnectedAt != nil ? "disconnect" : "bytes"
-        log.info(
-            "[SDSync] Started: total=\(totalBytes) off=\(offset) unsync=\(unsyncedBytes)"
-        )
-        log.info("[SDSync] estCapture=\(captureDesc) basis=\(basis)")
-        log.info("[SDSync] Output file: \(output.url.path)")
+        log.info("[SDSync] Started: total=\(totalBytes) off=\(offset) unsync=\(unsyncedBytes)")
+        log.info("[SDSync] Journal: \(journalURL.lastPathComponent)")
     }
 
     func stopSync() {
@@ -144,8 +120,6 @@ final class StorageSyncManager: ObservableObject {
             data: StorageCommand.build(command: StorageCommand.stop),
             forCharacteristic: characteristicUUID
         )
-        appendStandaloneInterruptionFact(reason: .manualStop)
-        appendStandaloneSessionEndedFact()
         flushAndTearDown()
         state = .idle
         log.info("[SDSync] Stopped manually")
@@ -156,8 +130,6 @@ final class StorageSyncManager: ObservableObject {
         storageObserver = nil
         disconnectedAt = Date()
         guard state == .syncing else { return }
-        appendStandaloneInterruptionFact(reason: .sdSyncDisconnected)
-        appendStandaloneSessionEndedFact()
         flushAndTearDown()
         state = .idle
         let disconnectTime = disconnectedAt ?? Date()

@@ -105,14 +105,15 @@ struct ContentView: View {
             recordingManager.handleDisconnect(modelContext: modelContext)
             storageSyncManager.handleDisconnect()
         }
+        .onReceive(Timer.publish(every: RecordingSyncService.syncInterval, on: .main, in: .common).autoconnect()) { _ in
+            recordingSyncService.tick()
+        }
         .onChange(of: scenePhase) {
             log.info("[App] scenePhase → \(String(describing: scenePhase))")
             FileLogger.shared.log("scenePhase → \(scenePhase)", category: "App")
             if scenePhase == .active {
-                recordingSyncService.resume()
                 transcriptionService.resume()
             } else if scenePhase == .background {
-                recordingSyncService.pause()
                 transcriptionService.pause()
             }
         }
@@ -122,6 +123,11 @@ struct ContentView: View {
             recordingManager.ensureSession()
             recordingManager.observeAudioInterruptions(AudioSessionManager.shared)
             storageSyncManager.observationProvider = recordingManager
+            storageSyncManager.onSegmentCompleted = { [modelContext] filename, duration in
+                let recording = Recording(filename: filename)
+                recording.storedDuration = duration
+                modelContext.insert(recording)
+            }
             configureServerURL()
             checkSelectedDeviceFromConfiguration()
             _ = recordingManager.activeSessionID.map { transcriptionService.startPolling(sessionID: $0) }

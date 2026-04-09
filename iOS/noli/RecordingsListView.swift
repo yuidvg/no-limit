@@ -12,33 +12,44 @@ struct RecordingsListView: View {
     @ObservedObject var recordingManager: RecordingManager
     @ObservedObject var syncService: RecordingSyncService
 
-    @Query(sort: \Recording.timestamp) var recordings: [Recording]
+    @Query(sort: \Recording.timestamp, order: .reverse) var recordings: [Recording]
     @Environment(\.modelContext) var modelContext
+
+    private var groupedByDay: [(date: Date, recordings: [Recording])] {
+        Dictionary(grouping: recordings) { Calendar.current.startOfDay(for: $0.timestamp) }
+            .sorted { $0.key > $1.key }
+            .map { (date: $0.key, recordings: $0.value) }
+    }
 
     var body: some View {
         List {
-            ForEach(recordings) { recording in
-                NavigationLink(value: recording) {
-                    HStack(spacing: 8) {
-                        SyncStatusIcon(status: syncService.syncStatus(for: recording))
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(recording.name)
-                            RecordingListSubtitle(recording: recording)
+            ForEach(groupedByDay, id: \.date) { group in
+                Section(header: Text(formatSectionDate(group.date))) {
+                    ForEach(group.recordings) { recording in
+                        NavigationLink(value: recording) {
+                            HStack(spacing: 8) {
+                                SyncStatusIcon(status: syncService.syncStatus(for: recording))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(recording.name)
+                                    RecordingListSubtitle(recording: recording)
+                                }
+                            }
                         }
+                    }
+                    .onDelete { offsets in
+                        removeRecordings(from: group.recordings, at: offsets)
                     }
                 }
             }
-            .onDelete(perform: removeRecordings)
         }
         .navigationDestination(for: Recording.self) { recording in
             RecordingView(recording: recording)
         }
     }
 
-    func removeRecordings(_ indexSet: IndexSet) {
-        for index in indexSet {
-            let recording = recordings[index]
-            recordingManager.removeRecording(modelContext: modelContext, recording: recording)
+    private func removeRecordings(from groupRecordings: [Recording], at offsets: IndexSet) {
+        offsets.forEach { index in
+            recordingManager.removeRecording(modelContext: modelContext, recording: groupRecordings[index])
         }
     }
 }
@@ -98,6 +109,21 @@ private struct RecordingListSubtitle: View {
             ? Text("\(count) gaps").foregroundStyle(.secondary)
             : nil
     }
+}
+
+// MARK: - Date Formatting
+
+private let sectionDateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "M/d (EEE)"
+    formatter.locale = Locale(identifier: "ja_JP")
+    return formatter
+}()
+
+private func formatSectionDate(_ date: Date) -> String {
+    Calendar.current.isDateInToday(date) ? "Today"
+        : Calendar.current.isDateInYesterday(date) ? "Yesterday"
+        : sectionDateFormatter.string(from: date)
 }
 
 #Preview {

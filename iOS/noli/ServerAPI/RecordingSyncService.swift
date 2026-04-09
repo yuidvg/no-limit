@@ -59,53 +59,19 @@ final class RecordingSyncService: ObservableObject {
     }
 
     private var syncedIDs: Set<UUID>
-    private var timer: Timer?
-    private var isActive = true
 
     static let syncInterval: TimeInterval = 10
     private static let syncedIDsKey = "com.pluralreality.omi.syncedRecordingIDs"
     private static let sessionIDKey = "com.pluralreality.omi.activeSessionID"
 
-    // MARK: - Lifecycle
-
     init() {
         self.syncedIDs = Self.loadSyncedIDs()
     }
 
-    /// Resume syncing — call when returning to foreground.
-    func resume() {
-        isActive = true
-        scheduleTimer()
-    }
+    // MARK: - Tick (idempotent — driven by Timer.publish in the View)
 
-    /// Pause syncing — call when entering background.
-    func pause() {
-        isActive = false
-        cancelTimer()
-    }
-
-    // MARK: - Timer
-
-    private func scheduleTimer() {
-        cancelTimer()
-        tick()
-        timer = Timer.scheduledTimer(
-            withTimeInterval: Self.syncInterval,
-            repeats: true
-        ) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
-        }
-    }
-
-    private func cancelTimer() {
-        timer?.invalidate()
-        timer = nil
-    }
-
-    // MARK: - Tick (scan & sync)
-
-    private func tick() {
-        guard isActive, !isSyncing,
+    func tick() {
+        guard !isSyncing,
               let baseURL = serverBaseURL,
               let container = modelContainer
         else { return }
