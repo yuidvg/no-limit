@@ -9,21 +9,21 @@
 import SwiftUI
 
 struct CaptureStatusView: View {
-    @ObservedObject var recordingManager: RecordingManager
+    @ObservedObject var coordinator: CaptureCoordinator
 
     var body: some View {
-        if recordingManager.isSessionActive {
+        if coordinator.isSessionActive {
             VStack(spacing: 12) {
                 HStack(spacing: 8) {
                     Circle()
                         .fill(.red)
                         .frame(width: 10, height: 10)
                     TimelineView(.periodic(from: .now, by: 0.1)) { context in
-                        Text(formatElapsedTime(recordingManager.sessionElapsed(at: context.date)))
+                        Text(formatElapsedTime(coordinator.sessionElapsed(at: context.date)))
                             .font(Font.largeTitle.monospacedDigit())
                     }
                 }
-                if let snapshot = recordingManager.observation?.latestSnapshot {
+                if let snapshot = coordinator.observation?.latestSnapshot {
                     RecordingProjectionSummaryView(
                         snapshot: snapshot,
                         showsSessionElapsed: false

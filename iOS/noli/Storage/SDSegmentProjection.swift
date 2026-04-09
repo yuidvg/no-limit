@@ -19,7 +19,7 @@ struct SDSegmentMetadata: Equatable {
     let filename: String
 
     var fileURL: URL {
-        RecordingManager.getDocumentsDirectory().appendingPathComponent(filename)
+        documentsDirectory().appendingPathComponent(filename)
     }
 }
 

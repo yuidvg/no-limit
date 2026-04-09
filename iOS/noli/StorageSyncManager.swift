@@ -95,7 +95,7 @@ final class StorageSyncManager: ObservableObject {
 
         guard makeCodec(codecType) != nil else { return }
 
-        let journalURL = RecordingManager.getDocumentsDirectory()
+        let journalURL = documentsDirectory()
             .appendingPathComponent("sd-sync-journal.bin")
         frameJournal = FrameJournal(url: journalURL)
 

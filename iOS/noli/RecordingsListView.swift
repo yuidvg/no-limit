@@ -9,7 +9,7 @@ import SwiftData
 import SwiftUI
 
 struct RecordingsListView: View {
-    @ObservedObject var recordingManager: RecordingManager
+    @ObservedObject var coordinator: CaptureCoordinator
     @ObservedObject var syncService: RecordingSyncService
 
     @Query(sort: \Recording.timestamp, order: .reverse) var recordings: [Recording]
@@ -23,6 +23,19 @@ struct RecordingsListView: View {
 
     var body: some View {
         List {
+            // Live recording — not yet in SwiftData
+            coordinator.currentRecording.map { recording in
+                Section(header: Text("Recording")) {
+                    HStack(spacing: 8) {
+                        SyncStatusIcon(status: .recording)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(recording.name)
+                            LiveRecordingSubtitle(bufferedFrameCount: coordinator.bufferedFrameCount)
+                        }
+                    }
+                }
+            }
+
             ForEach(groupedByDay, id: \.date) { group in
                 Section(header: Text(formatSectionDate(group.date))) {
                     ForEach(group.recordings) { recording in
@@ -49,7 +62,28 @@ struct RecordingsListView: View {
 
     private func removeRecordings(from groupRecordings: [Recording], at offsets: IndexSet) {
         offsets.forEach { index in
-            recordingManager.removeRecording(modelContext: modelContext, recording: groupRecordings[index])
+            coordinator.removeRecording(modelContext: modelContext, recording: groupRecordings[index])
+        }
+    }
+}
+
+// MARK: - Live Recording Subtitle (countdown to auto-save)
+
+private struct LiveRecordingSubtitle: View {
+    let bufferedFrameCount: Int
+
+    private var remainingSeconds: Int {
+        max(0, Int(300 - Double(bufferedFrameCount) * 0.02))
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ProgressView().controlSize(.mini)
+            let mins = remainingSeconds / 60
+            let secs = remainingSeconds % 60
+            Text(String(format: "Save in %d:%02d", mins, secs))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -128,7 +162,7 @@ private func formatSectionDate(_ date: Date) -> String {
 
 #Preview {
     RecordingsListView(
-        recordingManager: RecordingManager(),
+        coordinator: CaptureCoordinator(),
         syncService: RecordingSyncService()
     )
 }

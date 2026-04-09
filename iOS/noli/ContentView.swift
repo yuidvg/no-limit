@@ -15,7 +15,7 @@ struct ContentView: View {
     @Environment(\.modelContext) var modelContext
     @Environment(\.scenePhase) var scenePhase
 
-    @StateObject var recordingManager = RecordingManager()
+    @StateObject var coordinator = CaptureCoordinator()
     @StateObject var storageSyncManager = StorageSyncManager()
     @StateObject var recordingSyncService = RecordingSyncService()
     @StateObject var transcriptionService = TranscriptionService()
@@ -35,7 +35,7 @@ struct ContentView: View {
                     selectedDevice: selectedDevice,
                     wearable: wearable,
                     bleManager: bleManager,
-                    recordingManager: recordingManager,
+                    coordinator: coordinator,
                     storageSyncManager: storageSyncManager,
                     devices: devices,
                     onPickDevice: { isSelectingDevice = true }
@@ -47,7 +47,7 @@ struct ContentView: View {
             // MARK: - Recordings Tab
             NavigationStack {
                 RecordingsListView(
-                    recordingManager: recordingManager,
+                    coordinator: coordinator,
                     syncService: recordingSyncService
                 )
                 .navigationTitle("Recordings")
@@ -65,7 +65,7 @@ struct ContentView: View {
             NavigationStack {
                 SettingsTab(
                     bleManager: bleManager,
-                    recordingManager: recordingManager,
+                    coordinator: coordinator,
                     onServerURLChanged: { configureServerURL() }
                 )
                 .navigationTitle("Settings")
@@ -90,7 +90,7 @@ struct ContentView: View {
             case .linked:
                 bleManager.connectedDevice.map { device in
                     wearable = device
-                    recordingManager.handleReconnect(device: device)
+                    coordinator.handleReconnect(device: device)
                     (device as? Friend).map { friend in
                         storageSyncManager.handleReconnect(friend: friend, bleManager: bleManager)
                     }
@@ -102,7 +102,7 @@ struct ContentView: View {
             }
         }
         .onReceive(bleManager.disconnected) {
-            recordingManager.handleDisconnect(modelContext: modelContext)
+            coordinator.handleDisconnect(modelContext: modelContext)
             storageSyncManager.handleDisconnect()
         }
         .onReceive(Timer.publish(every: RecordingSyncService.syncInterval, on: .main, in: .common).autoconnect()) { _ in
@@ -118,21 +118,23 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            recordingManager.bleManager = bleManager
+            coordinator.bleManager = bleManager
             recordingSyncService.modelContainer = modelContext.container
-            recordingManager.ensureSession()
-            recordingManager.observeAudioInterruptions(AudioSessionManager.shared)
-            storageSyncManager.observationProvider = recordingManager
-            storageSyncManager.onSegmentCompleted = { [modelContext] filename, duration in
+            coordinator.ensureSession()
+            coordinator.observeAudioInterruptions(AudioSessionManager.shared)
+            storageSyncManager.observationProvider = coordinator
+            let insertRecording: (String, TimeInterval) -> Void = { [modelContext] filename, duration in
                 let recording = Recording(filename: filename)
                 recording.storedDuration = duration
                 modelContext.insert(recording)
             }
+            storageSyncManager.onSegmentCompleted = insertRecording
+            coordinator.onStreamSegmentSaved = insertRecording
             configureServerURL()
             checkSelectedDeviceFromConfiguration()
-            _ = recordingManager.activeSessionID.map { transcriptionService.startPolling(sessionID: $0) }
+            _ = coordinator.activeSessionID.map { transcriptionService.startPolling(sessionID: $0) }
         }
-        .onChange(of: recordingManager.activeSessionID) { _, newID in
+        .onChange(of: coordinator.activeSessionID) { _, newID in
             newID.map { transcriptionService.startPolling(sessionID: $0) }
                 ?? transcriptionService.stopPolling()
         }
@@ -183,7 +185,7 @@ private struct StatusTab: View {
     let selectedDevice: UserDevice?
     let wearable: WearableDevice?
     @ObservedObject var bleManager: BLEManager
-    @ObservedObject var recordingManager: RecordingManager
+    @ObservedObject var coordinator: CaptureCoordinator
     @ObservedObject var storageSyncManager: StorageSyncManager
     let devices: [UserDevice]
     let onPickDevice: () -> Void
@@ -212,7 +214,7 @@ private struct StatusTab: View {
                 .padding(.top, 40)
             }
             if selectedDevice != nil, wearable != nil {
-                CaptureStatusView(recordingManager: recordingManager)
+                CaptureStatusView(coordinator: coordinator)
             }
             if let friend = wearable as? Friend {
                 StorageSyncSection(
@@ -236,7 +238,7 @@ private struct StatusTab: View {
 
 private struct SettingsTab: View {
     @ObservedObject var bleManager: BLEManager
-    @ObservedObject var recordingManager: RecordingManager
+    @ObservedObject var coordinator: CaptureCoordinator
     let onServerURLChanged: () -> Void
 
     @State private var settingScreens: [SettingScreen] = []
@@ -279,10 +281,10 @@ private struct SettingsTab: View {
 
             Section("Database") {
                 Button("Sync DB") {
-                    recordingManager.syncDatabase(modelContext: modelContext)
+                    coordinator.syncDatabase(modelContext: modelContext)
                 }
                 Button("List recordings") {
-                    recordingManager.listRecordings(modelContext: modelContext)
+                    coordinator.listRecordings(modelContext: modelContext)
                 }
             }
         }

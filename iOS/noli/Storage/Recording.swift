@@ -10,6 +10,11 @@ import AVFoundation
 import CoreTransferable
 import SwiftData
 
+/// App documents directory — single source of truth for recording file storage.
+func documentsDirectory() -> URL {
+    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+}
+
 /// ISO 8601 compact timestamp with timezone for recording filenames.
 /// Format: `20260406T170419+0900`
 func recordingTimestamp(_ date: Date = Date()) -> String {
@@ -56,7 +61,7 @@ class Recording: Identifiable {
     }
 
     @Transient var fileURL: URL {
-        RecordingManager.getDocumentsDirectory().appendingPathComponent(filename)
+        documentsDirectory().appendingPathComponent(filename)
     }
 
     @Transient var factsJournalURL: URL {

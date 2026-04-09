@@ -22,7 +22,7 @@ struct SettingsView: View {
     @Environment(\.modelContext) var modelContext
     @Query var devices: [UserDevice]
 
-    @StateObject var recordingManager = RecordingManager()
+    @StateObject var coordinator = CaptureCoordinator()
 
     var body: some View {
         NavigationStack(path: $settingScrens) {
@@ -54,13 +54,13 @@ struct SettingsView: View {
                 Section {
                     Button("Sync DB") {
                         // Should only add, never delete
-                        recordingManager.syncDatabase(modelContext: modelContext)
+                        coordinator.syncDatabase(modelContext: modelContext)
 
                         // Display list of added recordings
 
                     }
                     Button("List recordings") {
-                        recordingManager.listRecordings(modelContext: modelContext)
+                        coordinator.listRecordings(modelContext: modelContext)
                     }
                 }
 
