@@ -48,11 +48,21 @@ enum SyncEffect: Equatable, Sendable {
     case terminal(StorageSyncState)
 }
 
+/// Firmware 3.0.16+ embeds 0xFF markers with Unix epoch in the SD data stream.
+/// Each marker indicates the exact capture time at a given frame position.
+struct TimestampMarker: Equatable, Sendable {
+    let frameIndex: Int
+    let epoch: UInt32
+
+    var date: Date { Date(timeIntervalSince1970: TimeInterval(epoch)) }
+}
+
 struct SyncAccumulator: Equatable, Sendable {
     let receivedBytes: UInt32
     let frameCount: Int
     let heartbeatCounter: Int
     let pendingFrames: [Data]
+    let latestMarker: TimestampMarker?
     let effects: [SyncEffect]
 
     static let empty = SyncAccumulator(
@@ -60,6 +70,7 @@ struct SyncAccumulator: Equatable, Sendable {
         frameCount: 0,
         heartbeatCounter: 0,
         pendingFrames: [],
+        latestMarker: nil,
         effects: []
     )
 }
@@ -75,19 +86,36 @@ private let heartbeatInterval = 80
 private let flushThreshold = 500
 private let segmentFrameLimit = 15_000  // 5 minutes @ 20ms/frame
 
-private func parseStorageTLVBlock(_ block: Data) -> [Data] {
+/// Parse result from a 440-byte TLV block.
+struct TLVParseResult {
+    let frames: [Data]
+    let markerEpoch: UInt32?  // non-nil if a 0xFF timestamp marker was found
+}
+
+private func parseStorageTLVBlock(_ block: Data) -> TLVParseResult {
     var frames: [Data] = []
+    var markerEpoch: UInt32?
     var offset = 0
     while offset < block.count - 1 {
         let size = Int(block[block.startIndex + offset])
         guard size != 0 else { offset += 1; continue }
-        guard size != 0xFF else { offset += 5; continue }
+        // 0xFF = timestamp marker: 4 bytes little-endian Unix epoch
+        if size == 0xFF, offset + 5 <= block.count {
+            let base = block.startIndex + offset + 1
+            let epoch = UInt32(block[base])
+                | (UInt32(block[base + 1]) << 8)
+                | (UInt32(block[base + 2]) << 16)
+                | (UInt32(block[base + 3]) << 24)
+            if epoch > 0 { markerEpoch = epoch }
+            offset += 5
+            continue
+        }
         let frameEnd = offset + 1 + size
         guard frameEnd <= block.count else { break }
         frames.append(block.subdata(in: (block.startIndex + offset + 1)..<(block.startIndex + frameEnd)))
         offset = frameEnd
     }
-    return frames
+    return TLVParseResult(frames: frames, markerEpoch: markerEpoch)
 }
 
 private func reduceControlResponse(_ acc: SyncAccumulator, _ code: UInt8) -> SyncAccumulator {
@@ -102,16 +130,22 @@ private func reduceControlResponse(_ acc: SyncAccumulator, _ code: UInt8) -> Syn
         frameCount: acc.frameCount,
         heartbeatCounter: acc.heartbeatCounter,
         pendingFrames: effect == .transferComplete ? [] : acc.pendingFrames,
+        latestMarker: acc.latestMarker,
         effects: flushEffect + [effect]
     )
 }
 
 private func reduceDataBlock(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumulator {
-    let frames = parseStorageTLVBlock(data)
-    let newPending = acc.pendingFrames + frames
+    let parsed = parseStorageTLVBlock(data)
+    let newPending = acc.pendingFrames + parsed.frames
     let newHeartbeat = acc.heartbeatCounter + 1
     let newReceived = acc.receivedBytes + 440
-    let newFrameCount = acc.frameCount + frames.count
+    let newFrameCount = acc.frameCount + parsed.frames.count
+
+    // Update marker if one was found in this block
+    let newMarker = parsed.markerEpoch.map {
+        TimestampMarker(frameIndex: newFrameCount - parsed.frames.count, epoch: $0)
+    } ?? acc.latestMarker
 
     let crossedBoundary = (acc.frameCount / segmentFrameLimit) != (newFrameCount / segmentFrameLimit)
     let shouldFlush = crossedBoundary || newPending.count >= flushThreshold
@@ -126,6 +160,7 @@ private func reduceDataBlock(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumu
         frameCount: newFrameCount,
         heartbeatCounter: shouldHeartbeat ? 0 : newHeartbeat,
         pendingFrames: shouldFlush ? [] : newPending,
+        latestMarker: newMarker,
         effects: flushEffect + rotateEffect + heartbeatEffect
     )
 }
@@ -141,6 +176,7 @@ private func reduceLegacyBlock(_ acc: SyncAccumulator, _ data: Data) -> SyncAccu
         frameCount: acc.frameCount + 1,
         heartbeatCounter: acc.heartbeatCounter,
         pendingFrames: acc.pendingFrames + [data.subdata(in: frameStart..<(frameStart + amount))],
+        latestMarker: acc.latestMarker,
         effects: []
     )
 }
@@ -151,6 +187,7 @@ func reduceSyncPacket(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumulator {
         frameCount: acc.frameCount,
         heartbeatCounter: acc.heartbeatCounter,
         pendingFrames: acc.pendingFrames,
+        latestMarker: acc.latestMarker,
         effects: []
     )
 

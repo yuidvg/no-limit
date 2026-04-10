@@ -30,6 +30,12 @@ final class StorageSyncManager: ObservableObject {
     var startOffset: UInt32 = 0
     var syncStartedAt = Date()
     var disconnectedAt: Date?
+    var estimatedCaptureStart = Date()
+    var cumulativeFramesProcessed = 0
+    var latestMarker: TimestampMarker?
+
+    // Calibrated: 1,557,600 bytes ≈ 195 sec → ~7,988 bytes/sec
+    static let estimatedBytesPerSecond: Double = 7988.0
 
     /// Called with (filename, duration) of each materialized segment.
     var onSegmentCompleted: ((String, TimeInterval) -> Void)?
@@ -92,6 +98,13 @@ final class StorageSyncManager: ObservableObject {
         self.startOffset = offset
         self.syncStartedAt = Date()
         self.isOpusCodec = codecType.isOpus
+        self.cumulativeFramesProcessed = 0
+
+        // Estimate when recording started: now - (unsynced audio duration)
+        let unsyncedBytes = totalBytes > offset ? totalBytes - offset : 0
+        let estimatedDuration = Double(unsyncedBytes) / Self.estimatedBytesPerSecond
+        self.estimatedCaptureStart = disconnectedAt
+            ?? syncStartedAt.addingTimeInterval(-estimatedDuration)
 
         guard makeCodec(codecType) != nil else { return }
 
@@ -103,14 +116,14 @@ final class StorageSyncManager: ObservableObject {
         scheduleTimeoutGuard()
 
         progress = StorageSyncProgress(
-            totalBytes: totalBytes > offset ? totalBytes - offset : 0,
+            totalBytes: unsyncedBytes,
             receivedBytes: 0,
             frameCount: 0,
             startedAt: syncStartedAt
         )
 
-        let unsyncedBytes = totalBytes > offset ? totalBytes - offset : 0
-        log.info("[SDSync] Started: total=\(totalBytes) off=\(offset) unsync=\(unsyncedBytes)")
+        let captureStr = estimatedCaptureStart.formatted(.iso8601)
+        log.info("[SDSync] Started: unsync=\(unsyncedBytes) estCapture=\(captureStr)")
         log.info("[SDSync] Journal: \(journalURL.lastPathComponent)")
     }
 

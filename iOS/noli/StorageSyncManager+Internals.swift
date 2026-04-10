@@ -64,6 +64,14 @@ extension StorageSyncManager {
     // MARK: - Effect dispatch
 
     func executeEffects(_ acc: SyncAccumulator) {
+        // Propagate marker from pure reducer to manager state
+        acc.latestMarker.map { marker in
+            if latestMarker?.epoch != marker.epoch {
+                log.info("[SDSync] Timestamp marker: \(marker.date.formatted(.iso8601)) at frame \(marker.frameIndex)")
+            }
+            latestMarker = marker
+        }
+
         acc.effects.forEach { effect in
             switch effect {
             case .flush(let frames):
@@ -105,8 +113,10 @@ extension StorageSyncManager {
             let frames = try journal.readAll()
             let ext = isOpusCodec ? "opus" : "wav"
             let metadata = computeSDSegmentMetadata(
-                frameCount: frames.count,
-                endTime: Date(),
+                marker: latestMarker,
+                estimatedCaptureStart: estimatedCaptureStart,
+                cumulativeFrameOffset: cumulativeFramesProcessed,
+                segmentFrameCount: frames.count,
                 fileExtension: ext
             )
 
@@ -120,9 +130,11 @@ extension StorageSyncManager {
                 return
             }
 
+            cumulativeFramesProcessed += frames.count
             onSegmentCompleted?(metadata.filename, duration)
             try frameJournal?.clear()
-            log.info("[SDSync] Materialized → \(metadata.filename) (\(String(format: "%.1f", duration))s)")
+            let captureTime = metadata.captureStart.formatted(.iso8601)
+            log.info("[SDSync] Materialized → \(metadata.filename) capture=\(captureTime)")
         } catch {
             log.error("[SDSync] Materialize error: \(error.localizedDescription)")
         }
@@ -189,6 +201,7 @@ extension StorageSyncManager {
         storageObserver = nil
         characteristicUUID.map { bleManager?.setNotify(enabled: false, forCharacteristics: $0) }
         frameJournal = nil
+        latestMarker = nil
         codec = nil
         isOpusCodec = false
         characteristicUUID = nil

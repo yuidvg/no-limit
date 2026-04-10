@@ -26,20 +26,31 @@ struct SDSegmentMetadata: Equatable {
 /// Omi variant: 320 samples @ 16kHz = 20ms per Opus frame
 let opusFrameDuration: TimeInterval = 0.02
 
-/// Pure: compute segment metadata from frame count and end time.
-/// Timestamp is derived by subtracting total audio duration from end time.
+/// Pure: compute segment metadata.
+/// Uses 0xFF marker (exact) when available, falls back to byte estimation.
+///
+/// - marker: firmware-provided timestamp at a known frame position
+/// - estimatedCaptureStart: byte-based fallback for firmware < 3.0.16
+/// - cumulativeFrameOffset: frames materialized before this segment
 func computeSDSegmentMetadata(
-    frameCount: Int,
-    endTime: Date,
+    marker: TimestampMarker?,
+    estimatedCaptureStart: Date,
+    cumulativeFrameOffset: Int,
+    segmentFrameCount: Int,
     frameDuration: TimeInterval = opusFrameDuration,
     fileExtension: String = "opus"
 ) -> SDSegmentMetadata {
-    let duration = Double(frameCount) * frameDuration
-    let captureStart = endTime.addingTimeInterval(-duration)
+    // Marker path: exact epoch + frame offset from marker position
+    // Fallback path: byte-estimated start + cumulative offset
+    let segmentStart = marker.map { marker in
+        marker.date.addingTimeInterval(Double(cumulativeFrameOffset - marker.frameIndex) * frameDuration)
+    } ?? estimatedCaptureStart.addingTimeInterval(Double(cumulativeFrameOffset) * frameDuration)
+
+    let duration = Double(segmentFrameCount) * frameDuration
     return SDSegmentMetadata(
-        captureStart: captureStart,
+        captureStart: segmentStart,
         duration: duration,
-        filename: "\(recordingTimestamp(captureStart))-sd.\(fileExtension)"
+        filename: "\(recordingTimestamp(segmentStart))-sd.\(fileExtension)"
     )
 }
 

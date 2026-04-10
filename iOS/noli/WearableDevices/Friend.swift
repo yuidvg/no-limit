@@ -69,7 +69,8 @@ class Friend: WearableDevice, BatteryInformation {
                 // Storage data flows through valueChanges → StorageSyncManager. No logging here.
                 break
             default:
-                self?.log.warning("Received value for unknown characteristic UUID \(uuid)")
+                let text = String(data: data, encoding: .utf8) ?? data.map { String(format: "%02x", $0) }.joined()
+                self?.log.info("BLE char \(uuid): \(text)")
             }
         })
     }
