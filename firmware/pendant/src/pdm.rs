@@ -5,9 +5,13 @@
 //! again each time a buffer fills, so the next pointer must be written after
 //! every STARTED event.
 
+use core::future::poll_fn;
 use core::sync::atomic::{Ordering, compiler_fence};
+use core::task::Poll;
 
-use embassy_nrf::Peri;
+use embassy_nrf::interrupt::typelevel::{self, Interrupt as _};
+use embassy_nrf::{Peri, interrupt};
+use embassy_sync::waitqueue::AtomicWaker;
 use embassy_nrf::gpio::{Input, Level, Output, OutputDrive, Pin, Pull};
 use embassy_nrf::pac;
 use embassy_nrf::pac::pdm::vals;
@@ -91,6 +95,81 @@ impl<'d> Pdm<'d> {
         r.tasks_stop().write_value(1);
         wait(r.events_stopped());
     }
+}
+
+impl Pdm<'_> {
+    /// Capture forever. `first` and every value returned by `next` are DMA
+    /// targets of `bytes` bytes (4-byte aligned, valid until the matching
+    /// `done`). `next` is called as soon as a buffer starts filling and must
+    /// return the buffer after it; `done` is called when a buffer is full.
+    /// Requires `bind_interrupts!(PDM20 => pdm::InterruptHandler)`.
+    pub async fn stream(&mut self, bytes: u16, first: u32, mut next: impl FnMut() -> u32, mut done: impl FnMut()) -> ! {
+        let r = regs();
+        r.sample().maxcnt().write(|w| w.set_buffsize(bytes));
+        r.sample().ptr().write_value(first);
+        [r.events_started(), r.events_end(), r.events_stopped()]
+            .iter()
+            .for_each(|e| e.write_value(0));
+        apply_clock(); // see `record`
+        typelevel::PDM20::unpend();
+        unsafe { typelevel::PDM20::enable() };
+        r.tasks_start().write_value(1);
+        loop {
+            wait_irq(Ev::Started).await;
+            r.sample().ptr().write_value(next());
+            wait_irq(Ev::End).await;
+            compiler_fence(Ordering::SeqCst);
+            done();
+        }
+    }
+}
+
+static WAKER: AtomicWaker = AtomicWaker::new();
+
+pub struct InterruptHandler;
+
+impl typelevel::Handler<typelevel::PDM20> for InterruptHandler {
+    unsafe fn on_interrupt() {
+        // Mask what fired; the waiting future clears the event and re-arms.
+        regs().intenclr().write(|w| {
+            w.set_started(true);
+            w.set_end(true);
+        });
+        WAKER.wake();
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Ev {
+    Started,
+    End,
+}
+
+async fn wait_irq(ev: Ev) {
+    let r = regs();
+    let reg = match ev {
+        Ev::Started => r.events_started(),
+        Ev::End => r.events_end(),
+    };
+    poll_fn(|cx| {
+        WAKER.register(cx.waker());
+        if reg.read() != 0 {
+            reg.write_value(0);
+            Poll::Ready(())
+        } else {
+            r.intenset().write(|w| match ev {
+                Ev::Started => w.set_started(true),
+                Ev::End => w.set_end(true),
+            });
+            Poll::Pending
+        }
+    })
+    .await
+}
+
+/// Interrupt priority for PDM20. Must not be 0 (reserved for MPSL).
+pub fn set_priority(prio: interrupt::Priority) {
+    typelevel::PDM20::set_priority(prio);
 }
 
 impl Drop for Pdm<'_> {
