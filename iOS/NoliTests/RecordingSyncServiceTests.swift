@@ -9,7 +9,7 @@ import XCTest
 @MainActor
 final class RecordingSyncServiceTests: XCTestCase {
 
-    private static let syncedIDsKey = "com.pluralreality.omi.syncedRecordingIDs"
+    private static nonisolated let syncedIDsKey = "com.pluralreality.omi.syncedRecordingIDs"
 
     override func tearDown() {
         UserDefaults.standard.removeObject(forKey: Self.syncedIDsKey)
@@ -33,7 +33,6 @@ final class RecordingSyncServiceTests: XCTestCase {
         // Service should have loaded the IDs — verify by checking it doesn't crash
         // and that setting serverBaseURL triggers didSet without error
         service.serverBaseURL = URL(string: "http://localhost:9999")
-        // No crash = success; syncedIDs are loaded internally
     }
 
     // MARK: - No sync without server URL
@@ -41,7 +40,8 @@ final class RecordingSyncServiceTests: XCTestCase {
     func testNoSyncWithoutServerURL() {
         let service = makeService()
         XCTAssertNil(service.serverBaseURL)
-        XCTAssertFalse(service.isSyncing)
+        service.tick()
+        XCTAssertNil(service.syncingID)
     }
 
     // MARK: - No sync without model container
@@ -50,28 +50,32 @@ final class RecordingSyncServiceTests: XCTestCase {
         let service = makeService()
         service.serverBaseURL = URL(string: "http://localhost:9999")
         XCTAssertNil(service.modelContainer)
-        XCTAssertFalse(service.isSyncing)
+        service.tick()
+        XCTAssertNil(service.syncingID)
     }
 
-    // MARK: - Pause prevents sync
+    // MARK: - Sync status derivation
 
-    func testPausePreventsSyncing() {
+    func testSyncStatusForOpenRecordingIsRecording() {
         let service = makeService()
-        service.serverBaseURL = URL(string: "http://localhost:9999")
-        service.pause()
-
-        // After pause, isActive is false — tick() should be a no-op
-        XCTAssertFalse(service.isSyncing)
+        let recording = Recording(filename: "open.opus")
+        XCTAssertEqual(service.syncStatus(for: recording), .recording)
     }
 
-    // MARK: - Resume re-enables sync
-
-    func testResumeAfterPause() {
+    func testSyncStatusForClosedRecordingIsUnsynced() {
         let service = makeService()
-        service.pause()
-        service.resume()
-        // Service should be active again — no crash
-        XCTAssertFalse(service.isSyncing) // no container, so still not syncing
+        let recording = Recording(filename: "closed.opus")
+        recording.storedDuration = 12.0
+        XCTAssertEqual(service.syncStatus(for: recording), .unsynced)
+    }
+
+    func testSyncStatusForPersistedSyncedIDIsSynced() {
+        let recording = Recording(filename: "synced.opus")
+        recording.storedDuration = 12.0
+        UserDefaults.standard.set([recording.id.uuidString], forKey: Self.syncedIDsKey)
+
+        let service = makeService()
+        XCTAssertEqual(service.syncStatus(for: recording), .synced)
     }
 
     // MARK: - SyncedIDs persist to UserDefaults

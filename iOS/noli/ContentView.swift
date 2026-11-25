@@ -123,10 +123,13 @@ struct ContentView: View {
             coordinator.ensureSession()
             coordinator.observeAudioInterruptions(AudioSessionManager.shared)
             storageSyncManager.observationProvider = coordinator
-            let insertRecording: (String, TimeInterval) -> Void = { [modelContext] filename, duration in
+            let ctx = modelContext
+            let sync = recordingSyncService
+            let insertRecording: (String, TimeInterval) -> Void = { filename, duration in
                 let recording = Recording(filename: filename)
                 recording.storedDuration = duration
-                modelContext.insert(recording)
+                ctx.insert(recording)
+                sync.tick()
             }
             storageSyncManager.onSegmentCompleted = insertRecording
             coordinator.onStreamSegmentSaved = insertRecording
