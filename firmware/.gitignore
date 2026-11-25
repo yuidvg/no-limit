@@ -1,0 +1,13 @@
+# west workspace (fetched by fw-setup)
+/.west/
+/nrf/
+/zephyr/
+/modules/
+/bootloader/
+/nrfxlib/
+/test/
+/tools/
+# local
+/.venv/
+/build/
+/.direnv/

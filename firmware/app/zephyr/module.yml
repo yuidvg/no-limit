@@ -1,0 +1,5 @@
+# Registers the Seeed board root so both sysbuild and the app see xiao_nrf54lm20a.
+name: noli
+build:
+  settings:
+    board_root: ../modules/seeed-boards/zephyr/nrf

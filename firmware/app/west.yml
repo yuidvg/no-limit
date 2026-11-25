@@ -1,0 +1,43 @@
+# West manifest for the noli pendant firmware.
+# Workspace topdir = firmware/ ; this directory (app/) is the manifest repo.
+manifest:
+  version: "1.2"
+
+  remotes:
+    - name: ncs
+      url-base: https://github.com/nrfconnect
+    - name: seeed
+      url-base: https://github.com/Seeed-Studio
+
+  projects:
+    - name: nrf
+      remote: ncs
+      repo-path: sdk-nrf
+      revision: v3.4.2
+      import:
+        # Keep the checkout small: only what an nRF54L BLE + PDM app needs.
+        # Add entries here when the build reports a missing module.
+        name-allowlist:
+          - nrf
+          - zephyr
+          - cmsis_6
+          - hal_nordic
+          - nrfxlib
+          - mbedtls
+          - oberon-psa-crypto
+          - tf-psa-crypto
+          - mcuboot
+          - zcbor
+          - segger
+          - picolibc
+
+    # Board definition for XIAO nRF54LM20A (not in released NCS yet).
+    # Used as BOARD_ROOT = modules/seeed-boards/zephyr/nrf
+    - name: seeed-boards
+      remote: seeed
+      repo-path: platform-seeedboards
+      revision: a6fd41debbbcda13b5340fff50c9092ed3289194
+      path: modules/seeed-boards
+
+  self:
+    path: app
