@@ -1,0 +1,5 @@
+# Single source of truth for the Rust toolchain; the Nix flake reads this file.
+[toolchain]
+channel = "1.91.0"
+components = ["rust-src", "rustfmt", "clippy", "llvm-tools"]
+targets = ["thumbv8m.main-none-eabihf"]

@@ -2,6 +2,34 @@
 
 XIAO nRF54LM20A Sense（V1.0 基板）向けのファームウェア。設計は [docs/architecture/v2.md](../docs/architecture/v2.md)。
 
+本番のファームは **Rust（Embassy）** で `pendant/` に書く。`app/` は nRF Connect SDK（C）の確認用アプリで、Nordic 純正スタックとの比較（消費電流など）の基準として残している。
+
+## Rust（`pendant/`）
+
+| 要素 | 版 | 入れ方 |
+|---|---|---|
+| Rust | `pendant/rust-toolchain.toml` で固定 | Nix（`rust-overlay` がこのファイルを読む） |
+| Embassy（`embassy-nrf` 0.11、feature `nrf54lm20-app-s`） | crates.io | Cargo |
+| BLE コントローラ（`nrf-sdc` / `nrf-mpsl` 0.4） | crates.io。Nordic の SoftDevice Controller（バイナリ）を Rust から使う | Cargo |
+| probe-rs / flip-link | nixpkgs | Nix |
+
+```bash
+cd firmware/pendant
+cargo run --release --bin blinky   # 赤 LED 点滅 + RTT ログ
+cargo run --release --bin adv      # "noli" として BLE アドバタイズ + 緑 LED 点滅
+```
+
+`cargo run` は probe-rs でオンボードデバッガ経由に書き込み、defmt のログをそのまま表示する。
+
+注意:
+
+- **GRTC の残留設定を起動時に掃除している**（`board::reset_retained_grtc`）。GRTC はシステムリセットでは初期化されず、前に書いた別のファーム（Zephyr 版は比較チャンネル 6 を使う）の割り込みが残る。Embassy は自分のチャンネル 11 しか扱わないので、掃除しないと割り込みが鳴り続けて何も動かない
+- critical-section の実装は `nrf-mpsl`（feature `critical-section-impl`）が持つ。BLE を使わないバイナリでも `use nrf_mpsl as _;` でリンクする
+- `nrf-sdc` 0.4.0 は `bt-hci` 0.10 に依存している。`bt-hci` を上げるときは `nrf-sdc` 側と揃える
+- `embassy-nrf` 0.11 の PDM ドライバは nRF54L 系では無効（未実装）。マイクは自前のドライバが要る
+
+## C / nRF Connect SDK（`app/`）
+
 ## 構成
 
 | 要素 | 版 | 入れ方 |

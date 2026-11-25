@@ -8,9 +8,13 @@
     # which is zephyr-nix's `sdks."1_0"`.
     zephyr-nix.url = "github:nix-community/zephyr-nix";
     zephyr-nix.inputs.nixpkgs.follows = "nixpkgs";
+
+    # Rust toolchain pinned by pendant/rust-toolchain.toml.
+    rust-overlay.url = "github:oxalica/rust-overlay";
+    rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = { self, nixpkgs, zephyr-nix }:
+  outputs = { self, nixpkgs, zephyr-nix, rust-overlay }:
     let
       systems = [ "aarch64-darwin" "x86_64-darwin" "aarch64-linux" "x86_64-linux" ];
       forEachSystem = f: nixpkgs.lib.genAttrs systems (system: f system);
@@ -18,7 +22,8 @@
     {
       devShells = forEachSystem (system:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
+          pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
+          rust = pkgs.rust-bin.fromRustupToolchainFile ./pendant/rust-toolchain.toml;
           zephyr = zephyr-nix.lib.mkZephyr { inherit pkgs; };
 
           # Only the Cortex-M33 toolchain. Add "riscv64-zephyr-elf" when the
@@ -61,6 +66,11 @@
               pkgs.ccache
               pkgs.openocd   # flashes through the on-board SAMD11 CMSIS-DAP
               fw-setup
+
+              # Rust firmware (pendant/)
+              rust
+              pkgs.probe-rs-tools   # flash + defmt log over the same CMSIS-DAP
+              pkgs.flip-link
             ];
 
             ZEPHYR_TOOLCHAIN_VARIANT = "zephyr";

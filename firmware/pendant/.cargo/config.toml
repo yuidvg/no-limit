@@ -1,0 +1,10 @@
+[target.'cfg(all(target_arch = "arm", target_os = "none"))']
+# Flashes over the on-board SAMD11 CMSIS-DAP and streams defmt logs over RTT.
+runner = "probe-rs run --chip nRF54LM20A"
+linker = "flip-link"
+
+[build]
+target = "thumbv8m.main-none-eabihf"
+
+[env]
+DEFMT_LOG = "info"
