@@ -11,15 +11,14 @@ import CoreBluetooth
 import AVFoundation
 import os
 
-/// Atomic representation of SD card storage state.
-/// nil = not yet read. No separate boolean — hasUnsyncedData is derived.
-struct StorageInfo: Equatable, Sendable {
-    let totalBytes: UInt32
-    let offset: UInt32
-    let timerStart: UInt32?
-
-    var unsyncedBytes: UInt32 { totalBytes > offset ? totalBytes - offset : 0 }
-    var hasUnsyncedData: Bool { totalBytes > offset }
+/// Device storage statistics (read of 30295782, fw 3.0.17+).
+/// [total_used:u32][file_count:u32][free:u32][status_flags:u32], little-endian.
+/// Display only — the file list (CMD_LIST_FILES) is the sync source of truth.
+struct StorageStats: Equatable, Sendable {
+    let usedBytes: UInt32
+    let fileCount: UInt32
+    let freeBytes: UInt32
+    let statusFlags: UInt32
 }
 
 class Friend: WearableDevice, BatteryInformation {
@@ -33,7 +32,13 @@ class Friend: WearableDevice, BatteryInformation {
     // MARK: - Storage Service UUIDs (SD card sync)
     static var storageServiceUUID: CBUUID { CBUUID(string: "30295780-4301-EABD-2904-2849ADFEAE43") }
     static var storageDataCharacteristicUUID: CBUUID { CBUUID(string: "30295781-4301-EABD-2904-2849ADFEAE43") }
-    static var storageReadControlCharacteristicUUID: CBUUID { CBUUID(string: "30295782-4301-EABD-2904-2849ADFEAE43") }
+    static var storageStatsCharacteristicUUID: CBUUID { CBUUID(string: "30295782-4301-EABD-2904-2849ADFEAE43") }
+
+    // MARK: - Time Sync Service UUIDs (fw 3.0.17+)
+    // Without a time sync after connect, offline recordings land in TMP files
+    // with no timestamp and are deleted at every device boot.
+    static var timeSyncServiceUUID: CBUUID { CBUUID(string: "19B10030-E8F2-537E-4F6C-D104768A1214") }
+    static var timeSyncWriteCharacteristicUUID: CBUUID { CBUUID(string: "19B10031-E8F2-537E-4F6C-D104768A1214") }
 
     private var cancellable: Cancellable?
 
@@ -41,8 +46,7 @@ class Friend: WearableDevice, BatteryInformation {
 
     // MARK: - Storage state (SD card)
     // Single atomic value — nil means "not yet read".
-    // No separate `storageAvailable` boolean that can be out of sync.
-    @Published private(set) var storageInfo: StorageInfo?
+    @Published private(set) var storageStats: StorageStats?
 
     @Published private(set) var codec: FriendCodec? {
         didSet {
@@ -63,8 +67,8 @@ class Friend: WearableDevice, BatteryInformation {
                 self?.audioCharacteristicUpdated(data: data)
             case Friend.audioCodecCharacteristicUUID:
                 self?.audioCodecCharacteristicUpdated(data: data)
-            case Friend.storageReadControlCharacteristicUUID:
-                self?.storageInfoUpdated(data: data)
+            case Friend.storageStatsCharacteristicUUID:
+                self?.storageStatsUpdated(data: data)
             case Friend.storageDataCharacteristicUUID:
                 // Storage data flows through valueChanges → StorageSyncManager. No logging here.
                 break
@@ -97,22 +101,24 @@ class Friend: WearableDevice, BatteryInformation {
         log.info("Codec type \(codecType)")
     }
 
-    private func storageInfoUpdated(data: Data) {
-        // Response: [totalBytes:u32le][syncedOffset:u32le][?timerStart:u32le]
+    private func storageStatsUpdated(data: Data) {
         guard data.count >= 8 else {
-            log.warning("[StorageInfo] Response too short: \(data.count) bytes")
+            log.warning("[StorageStats] Response too short: \(data.count) bytes")
             return
         }
-        let total: UInt32 = data.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self) }
-        let syncedOffset: UInt32 = data.withUnsafeBytes { $0.load(fromByteOffset: 4, as: UInt32.self) }
-        let timerStart: UInt32? = data.count >= 12
-            ? data.withUnsafeBytes { $0.load(fromByteOffset: 8, as: UInt32.self) }
-            : nil
-        let info = StorageInfo(totalBytes: total, offset: syncedOffset, timerStart: timerStart)
-        storageInfo = info
-        let timerDesc = timerStart.map { String($0) } ?? "nil"
-        let unsync = info.unsyncedBytes
-        log.info("[StorageInfo] \(total)/\(syncedOffset) unsync=\(unsync) timer=\(timerDesc) len=\(data.count)")
+        let readUInt32LE = { (offset: Int) -> UInt32 in
+            data.count >= offset + 4
+                ? data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }
+                : 0
+        }
+        let stats = StorageStats(
+            usedBytes: readUInt32LE(0),
+            fileCount: readUInt32LE(4),
+            freeBytes: readUInt32LE(8),
+            statusFlags: readUInt32LE(12)
+        )
+        storageStats = stats
+        log.info("[StorageStats] used=\(stats.usedBytes)B files=\(stats.fileCount) flags=\(stats.statusFlags)")
     }
 
     override class var deviceConfiguration: WearableDeviceConfiguration {
@@ -122,6 +128,7 @@ class Friend: WearableDevice, BatteryInformation {
             serviceUUIDs: [
                 audioServiceUUID,
                 storageServiceUUID,
+                timeSyncServiceUUID,
                 BatteryService.serviceUUID
             ],
             notifyCharacteristicsUUIDs: [BatteryService.batteryLevelCharacteristicUUID])
@@ -145,21 +152,35 @@ class Friend: WearableDevice, BatteryInformation {
         bleManager.setNotify(enabled: false, forCharacteristics: Friend.storageDataCharacteristicUUID)
     }
 
-    func readStorageInfo() {
-        bleManager.readValue(forCharacteristic: Friend.storageReadControlCharacteristicUUID)
+    func readStorageStats() {
+        bleManager.readValue(forCharacteristic: Friend.storageStatsCharacteristicUUID)
+    }
+
+    // MARK: - Time sync
+
+    /// Write the current UTC epoch (u32 LE seconds) to the device RTC.
+    /// Must happen on every connect, before any storage operation: the
+    /// firmware renames TMP recordings to real timestamps on receipt.
+    func syncTime(now: Date = .now) {
+        let epoch = UInt32(now.timeIntervalSince1970).littleEndian
+        let payload = withUnsafeBytes(of: epoch) { Data($0) }
+        bleManager.writeValue(data: payload, forCharacteristic: Friend.timeSyncWriteCharacteristicUUID)
+        log.info("[TimeSync] Sent epoch \(UInt32(now.timeIntervalSince1970))")
     }
 
     enum FriendCodec: UInt8 {
         case pcm16 = 0, pcm8
         case µLaw16 = 10, µLaw8
-        case opus16 = 20, opus8
+        case opus16 = 20
+        /// fw 3.0.x CODEC_ID 21: Opus, 320-sample (20ms) frames @ 16kHz
+        case opusFS320 = 21
 
-        var isOpus: Bool { self == .opus16 || self == .opus8 }
+        var isOpus: Bool { self == .opus16 || self == .opusFS320 }
         var fileExtension: String { isOpus ? "opus" : "wav" }
         var sampleRate: Double {
             switch self {
-            case .pcm8, .µLaw8, .opus8: 8000.0
-            case .pcm16, .µLaw16, .opus16: 16000.0
+            case .pcm8, .µLaw8: 8000.0
+            case .pcm16, .µLaw16, .opus16, .opusFS320: 16000.0
             }
         }
 
@@ -174,10 +195,8 @@ class Friend: WearableDevice, BatteryInformation {
                     return PcmCodec(sampleRate: 16000.0)
                 case .µLaw16:
                     return MuLawCodec(sampleRate: 16000.0)
-                case .opus16:
+                case .opus16, .opusFS320:
                     return try OpusCodec(sampleRate: 16000.0)
-                case .opus8:
-                    return try OpusCodec(sampleRate: 8000.0)
                 }
             }
         }

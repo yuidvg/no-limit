@@ -15,14 +15,14 @@ struct StorageSyncSection: View {
 
     var body: some View {
         StorageSyncView(
-            storageInfo: friend.storageInfo ?? StorageInfo(totalBytes: 0, offset: 0, timerStart: nil),
+            storageStats: friend.storageStats,
             syncManager: syncManager
         )
     }
 }
 
 struct StorageSyncView: View {
-    let storageInfo: StorageInfo
+    let storageStats: StorageStats?
     @ObservedObject var syncManager: StorageSyncManager
 
     var body: some View {
@@ -38,16 +38,15 @@ struct StorageSyncView: View {
             Image(systemName: "sdcard")
                 .foregroundStyle(.secondary)
                 .font(.caption)
-            Text(formatBytes(storageInfo.totalBytes))
+            Text(formatBytes(storageStats?.usedBytes ?? 0))
                 .font(.caption.monospacedDigit())
-            if storageInfo.hasUnsyncedData {
-                Text("(\(formatBytes(storageInfo.unsyncedBytes)) unsynced)")
+            Text("(\(storageStats?.fileCount ?? 0) files)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            if syncManager.pendingFileCount > 0 {
+                Text("\(syncManager.pendingFileCount) unsynced")
                     .font(.caption2)
                     .foregroundStyle(.orange)
-            } else {
-                Text("(synced)")
-                    .font(.caption2)
-                    .foregroundStyle(.green)
             }
         }
     }

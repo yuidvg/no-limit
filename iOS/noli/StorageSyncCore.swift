@@ -1,6 +1,16 @@
 //
 //  StorageSyncCore.swift
-//  PALApp
+//  noli
+//
+//  Pure core for the Omi multi-file storage sync protocol (firmware 3.0.17–3.0.19).
+//  No I/O — command builders, wire parsers, and per-file transfer reducer.
+//
+//  Wire protocol (storage characteristic 30295781, write + notify):
+//    LIST  [0x10 ...]            → notify [count:1][ts:u32 BE][size:u32 BE]…  (MTU-clamped window)
+//    READ  [0x11][index][off:BE] → notify [file_ts:u32 BE][block bytes ≤440]… then [100]
+//    Status bytes: 0=ack 6=invalid 7=not found 8=index range 9=not ready 100=done
+//  Files are named by their creation epoch (hex); the firmware auto-deletes a
+//  file after a fully-streamed transfer, except the active recording file.
 //
 
 import Foundation
@@ -25,177 +35,266 @@ struct StorageSyncProgress: Equatable, Sendable {
     }
 }
 
+// MARK: - Commands (phone → device)
+
 enum StorageCommand {
-    static let read: UInt8 = 0x00
-    static let delete: UInt8 = 0x01
+    static let listFiles: UInt8 = 0x10
+    static let readFile: UInt8 = 0x11
+    static let deleteFile: UInt8 = 0x12
     static let stop: UInt8 = 0x03
     static let heartbeat: UInt8 = 0x32
 
-    static func build(command: UInt8, fileNum: UInt8 = 1, offset: UInt32 = 0) -> Data {
+    /// All commands share the 6-byte layout [cmd][fileIndex][offset:u32 BE];
+    /// the firmware ignores trailing bytes for commands that need fewer.
+    static func build(command: UInt8, fileIndex: UInt8 = 0, offset: UInt32 = 0) -> Data {
         Data([
-            command, fileNum,
+            command, fileIndex,
             UInt8((offset >> 24) & 0xFF), UInt8((offset >> 16) & 0xFF),
             UInt8((offset >> 8) & 0xFF), UInt8(offset & 0xFF)
         ])
     }
 }
 
+// MARK: - Status bytes (device → phone, 1-byte notifications)
+
+enum StorageStatusCode: UInt8, Equatable, Sendable {
+    case ack = 0
+    case invalidCommand = 6
+    case fileNotFound = 7
+    case fileIndexOutOfRange = 8
+    case storageNotReady = 9   // flash busy (3.0.19+) — transient, retry
+    case transferDone = 100
+}
+
+// MARK: - File list
+
+struct StorageFileEntry: Equatable, Sendable {
+    /// File creation Unix epoch (hex filename). 0 = TMP file created before RTC sync.
+    let timestamp: UInt32
+    let sizeBytes: UInt32
+}
+
+enum FileListResponse: Equatable, Sendable {
+    case empty
+    case notReady
+    case entries([StorageFileEntry])
+}
+
+/// nil = not a list-shaped notification.
+/// The count byte means "entries in THIS response" (MTU-clamped, ≤50);
+/// never assume it is the total on device — loop LIST→sync→LIST until empty.
+func parseFileListNotification(_ data: Data) -> FileListResponse? {
+    let bytes = Data(data)  // rebase indices
+    return bytes.count == 1
+        ? (bytes[0] == StorageStatusCode.ack.rawValue ? .empty
+            : bytes[0] == StorageStatusCode.storageNotReady.rawValue ? .notReady
+            : nil)
+        : bytes.count > 1 && (bytes.count - 1) % 8 == 0
+        ? .entries(
+            (0..<min(Int(bytes[0]), (bytes.count - 1) / 8)).map { index in
+                StorageFileEntry(
+                    timestamp: readUInt32BE(bytes, at: 1 + index * 8),
+                    sizeBytes: readUInt32BE(bytes, at: 5 + index * 8)
+                )
+            }
+        )
+        : nil
+}
+
+private func readUInt32BE(_ data: Data, at offset: Int) -> UInt32 {
+    UInt32(data[offset]) << 24
+        | UInt32(data[offset + 1]) << 16
+        | UInt32(data[offset + 2]) << 8
+        | UInt32(data[offset + 3])
+}
+
+// MARK: - Resume cursor
+
+/// Per-file resume position, persisted across sessions.
+/// byteOffset is always block-aligned so TLV parsing restarts at a block
+/// boundary; frameOffset is the frame count already materialized before it
+/// (drives capture-time arithmetic for resumed files).
+struct FileSyncCursor: Equatable, Codable, Sendable {
+    let byteOffset: UInt32
+    let frameOffset: Int
+
+    static let zero = FileSyncCursor(byteOffset: 0, frameOffset: 0)
+}
+
+struct SyncTarget: Equatable, Sendable {
+    /// Index into the device's cached list — the LIST response mirrors its order.
+    let fileIndex: Int
+    let entry: StorageFileEntry
+    let startOffset: UInt32
+    let startFrameOffset: Int
+}
+
+/// Oldest file with unsynced bytes, keeping its original response index.
+/// TMP files (ts=0) are never cursored — they share the 0 key and are
+/// renamed by the firmware once time syncs.
+func nextSyncTarget(
+    entries: [StorageFileEntry],
+    cursors: [UInt32: FileSyncCursor],
+    excluding excludedTimestamps: Set<UInt32> = []
+) -> SyncTarget? {
+    entries.enumerated()
+        .map { index, entry in
+            let cursor = entry.timestamp > 0 ? (cursors[entry.timestamp] ?? .zero) : .zero
+            return SyncTarget(
+                fileIndex: index, entry: entry,
+                startOffset: cursor.byteOffset, startFrameOffset: cursor.frameOffset
+            )
+        }
+        .filter { $0.startOffset < $0.entry.sizeBytes && !excludedTimestamps.contains($0.entry.timestamp) }
+        .min { ($0.entry.timestamp, $0.fileIndex) < ($1.entry.timestamp, $1.fileIndex) }
+}
+
+// MARK: - Storage block TLV
+
+/// SD block size — the firmware packs [size:1][opus frame] records into fixed
+/// 440-byte blocks (transport.c MAX_WRITE_SIZE). Records never straddle block
+/// boundaries: a size byte whose record would cross the end is a dangling
+/// prefix re-emitted at the next block start, dropped here by the bounds guard.
+let storageBlockSize = 440
+
+func parseStorageBlock(_ block: Data) -> [Data] {
+    let bytes = Data(block)
+    func frames(from offset: Int) -> [Data] {
+        guard offset < bytes.count - 1 else { return [] }
+        let size = Int(bytes[offset])
+        guard size != 0 else { return frames(from: offset + 1) }
+        let frameEnd = offset + 1 + size
+        guard frameEnd <= bytes.count else { return [] }
+        return [bytes.subdata(in: (offset + 1)..<frameEnd)] + frames(from: frameEnd)
+    }
+    return frames(from: 0)
+}
+
+// MARK: - Transfer reducer (pure — driven by scan over notifications)
+
 enum SyncEffect: Equatable, Sendable {
     case flush([Data])
     case materializeSegment
     case sendHeartbeat
-    case transferComplete
+    case fileComplete
+    case retryTransfer          // storage busy — re-issue READ from the cursor
+    case refreshList            // file vanished / index shifted — re-enumerate
     case terminal(StorageSyncState)
 }
 
-/// Firmware 3.0.16+ embeds 0xFF markers with Unix epoch in the SD data stream.
-/// Each marker indicates the exact capture time at a given frame position.
-struct TimestampMarker: Equatable, Sendable {
-    let frameIndex: Int
-    let epoch: UInt32
-
-    var date: Date { Date(timeIntervalSince1970: TimeInterval(epoch)) }
-}
-
-struct SyncAccumulator: Equatable, Sendable {
-    let receivedBytes: UInt32
-    let frameCount: Int
-    let heartbeatCounter: Int
-    let pendingFrames: [Data]
-    let latestMarker: TimestampMarker?
-    let effects: [SyncEffect]
-
-    static let empty = SyncAccumulator(
-        receivedBytes: 0,
-        frameCount: 0,
-        heartbeatCounter: 0,
-        pendingFrames: [],
-        latestMarker: nil,
-        effects: []
-    )
-}
-
-private let controlActions: [UInt8: SyncEffect] = [
-    100: .transferComplete,
-    4: .terminal(.completed),
-    3: .terminal(.error("Invalid file size")),
-    6: .terminal(.error("Invalid command"))
-]
-
-private let heartbeatInterval = 80
+private let heartbeatBlockInterval = 80
 private let flushThreshold = 500
 private let segmentFrameLimit = 15_000  // 5 minutes @ 20ms/frame
 
-/// Parse result from a 440-byte TLV block.
-struct TLVParseResult {
-    let frames: [Data]
-    let markerEpoch: UInt32?  // non-nil if a 0xFF timestamp marker was found
-}
+struct TransferAccumulator: Equatable, Sendable {
+    /// File epoch echoed in every data notification header (BE).
+    let headerTimestamp: UInt32?
+    /// Bytes of the current, incomplete 440-byte block.
+    let pendingBlockBytes: Data
+    let completedBlocks: Int
+    let audioBytesReceived: UInt32
+    let frameCount: Int
+    let heartbeatCounter: Int
+    let pendingFrames: [Data]
+    let effects: [SyncEffect]
 
-private func parseStorageTLVBlock(_ block: Data) -> TLVParseResult {
-    var frames: [Data] = []
-    var markerEpoch: UInt32?
-    var offset = 0
-    while offset < block.count - 1 {
-        let size = Int(block[block.startIndex + offset])
-        guard size != 0 else { offset += 1; continue }
-        // 0xFF = timestamp marker: 4 bytes little-endian Unix epoch
-        if size == 0xFF, offset + 5 <= block.count {
-            let base = block.startIndex + offset + 1
-            let epoch = UInt32(block[base])
-                | (UInt32(block[base + 1]) << 8)
-                | (UInt32(block[base + 2]) << 16)
-                | (UInt32(block[base + 3]) << 24)
-            if epoch > 0 { markerEpoch = epoch }
-            offset += 5
-            continue
-        }
-        let frameEnd = offset + 1 + size
-        guard frameEnd <= block.count else { break }
-        frames.append(block.subdata(in: (block.startIndex + offset + 1)..<(block.startIndex + frameEnd)))
-        offset = frameEnd
-    }
-    return TLVParseResult(frames: frames, markerEpoch: markerEpoch)
-}
-
-private func reduceControlResponse(_ acc: SyncAccumulator, _ code: UInt8) -> SyncAccumulator {
-    guard let effect = controlActions[code] else { return acc }
-
-    let flushEffect: [SyncEffect] = effect == .transferComplete && !acc.pendingFrames.isEmpty
-        ? [.flush(acc.pendingFrames)]
-        : []
-
-    return SyncAccumulator(
-        receivedBytes: acc.receivedBytes,
-        frameCount: acc.frameCount,
-        heartbeatCounter: acc.heartbeatCounter,
-        pendingFrames: effect == .transferComplete ? [] : acc.pendingFrames,
-        latestMarker: acc.latestMarker,
-        effects: flushEffect + [effect]
-    )
-}
-
-private func reduceDataBlock(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumulator {
-    let parsed = parseStorageTLVBlock(data)
-    let newPending = acc.pendingFrames + parsed.frames
-    let newHeartbeat = acc.heartbeatCounter + 1
-    let newReceived = acc.receivedBytes + 440
-    let newFrameCount = acc.frameCount + parsed.frames.count
-
-    // Update marker if one was found in this block
-    let newMarker = parsed.markerEpoch.map {
-        TimestampMarker(frameIndex: newFrameCount - parsed.frames.count, epoch: $0)
-    } ?? acc.latestMarker
-
-    let crossedBoundary = (acc.frameCount / segmentFrameLimit) != (newFrameCount / segmentFrameLimit)
-    let shouldFlush = crossedBoundary || newPending.count >= flushThreshold
-    let shouldHeartbeat = newHeartbeat >= heartbeatInterval
-
-    let flushEffect: [SyncEffect] = shouldFlush ? [.flush(newPending)] : []
-    let rotateEffect: [SyncEffect] = crossedBoundary ? [.materializeSegment] : []
-    let heartbeatEffect: [SyncEffect] = shouldHeartbeat ? [.sendHeartbeat] : []
-
-    return SyncAccumulator(
-        receivedBytes: newReceived,
-        frameCount: newFrameCount,
-        heartbeatCounter: shouldHeartbeat ? 0 : newHeartbeat,
-        pendingFrames: shouldFlush ? [] : newPending,
-        latestMarker: newMarker,
-        effects: flushEffect + rotateEffect + heartbeatEffect
-    )
-}
-
-private func reduceLegacyBlock(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumulator {
-    guard data.count >= 4 else { return acc }
-    let amount = Int(data[data.startIndex + 3])
-    let frameStart = data.startIndex + 4
-    guard amount > 0, frameStart + amount <= data.endIndex else { return acc }
-
-    return SyncAccumulator(
-        receivedBytes: acc.receivedBytes + 80,
-        frameCount: acc.frameCount + 1,
-        heartbeatCounter: acc.heartbeatCounter,
-        pendingFrames: acc.pendingFrames + [data.subdata(in: frameStart..<(frameStart + amount))],
-        latestMarker: acc.latestMarker,
+    static let empty = TransferAccumulator(
+        headerTimestamp: nil,
+        pendingBlockBytes: Data(),
+        completedBlocks: 0,
+        audioBytesReceived: 0,
+        frameCount: 0,
+        heartbeatCounter: 0,
+        pendingFrames: [],
         effects: []
     )
 }
 
-func reduceSyncPacket(_ acc: SyncAccumulator, _ data: Data) -> SyncAccumulator {
-    let clean = SyncAccumulator(
-        receivedBytes: acc.receivedBytes,
+func reduceTransferPacket(_ acc: TransferAccumulator, _ data: Data) -> TransferAccumulator {
+    let clean = TransferAccumulator(
+        headerTimestamp: acc.headerTimestamp,
+        pendingBlockBytes: acc.pendingBlockBytes,
+        completedBlocks: acc.completedBlocks,
+        audioBytesReceived: acc.audioBytesReceived,
         frameCount: acc.frameCount,
         heartbeatCounter: acc.heartbeatCounter,
         pendingFrames: acc.pendingFrames,
-        latestMarker: acc.latestMarker,
         effects: []
     )
-
     return data.count == 1
-        ? reduceControlResponse(clean, data[data.startIndex])
-        : data.count == 440
-        ? reduceDataBlock(clean, data)
-        : data.count == 83
-        ? reduceLegacyBlock(clean, data)
+        ? reduceStatus(clean, Data(data)[0])
+        : data.count >= 5
+        ? reduceDataChunk(clean, Data(data))
         : clean
+}
+
+private func reduceStatus(_ acc: TransferAccumulator, _ code: UInt8) -> TransferAccumulator {
+    let effects: [SyncEffect] = {
+        switch StorageStatusCode(rawValue: code) {
+        case .transferDone:
+            let tailFrames = acc.pendingBlockBytes.isEmpty ? [] : parseStorageBlock(acc.pendingBlockBytes)
+            let remaining = acc.pendingFrames + tailFrames
+            return (remaining.isEmpty ? [] : [.flush(remaining)]) + [.fileComplete]
+        case .storageNotReady:
+            return [.retryTransfer]
+        case .fileNotFound, .fileIndexOutOfRange:
+            return [.refreshList]
+        case .invalidCommand:
+            return [.terminal(.error("Firmware rejected command — protocol mismatch"))]
+        case .ack, nil:
+            return []
+        }
+    }()
+
+    let isDone = StorageStatusCode(rawValue: code) == .transferDone
+    let tailFrameCount = isDone && !acc.pendingBlockBytes.isEmpty
+        ? parseStorageBlock(acc.pendingBlockBytes).count
+        : 0
+
+    return TransferAccumulator(
+        headerTimestamp: acc.headerTimestamp,
+        pendingBlockBytes: isDone ? Data() : acc.pendingBlockBytes,
+        completedBlocks: acc.completedBlocks,
+        audioBytesReceived: acc.audioBytesReceived,
+        frameCount: acc.frameCount + tailFrameCount,
+        heartbeatCounter: acc.heartbeatCounter,
+        pendingFrames: isDone ? [] : acc.pendingFrames,
+        effects: effects
+    )
+}
+
+/// Data notification: [file_ts:u32 BE][raw file bytes]. Chunk length is
+/// MTU-negotiated (≤440 audio bytes) and NOT block-aligned — bytes are
+/// re-assembled into 440-byte blocks before TLV parsing.
+private func reduceDataChunk(_ acc: TransferAccumulator, _ data: Data) -> TransferAccumulator {
+    let headerTimestamp = readUInt32BE(data, at: 0)
+    let payload = data.subdata(in: 4..<data.count)
+
+    let buffer = acc.pendingBlockBytes + payload
+    let completeCount = buffer.count / storageBlockSize
+    let newFrames = (0..<completeCount).flatMap { blockIndex in
+        parseStorageBlock(buffer.subdata(in: (blockIndex * storageBlockSize)..<((blockIndex + 1) * storageBlockSize)))
+    }
+    let remainder = buffer.suffix(buffer.count % storageBlockSize)
+
+    let newPending = acc.pendingFrames + newFrames
+    let newFrameCount = acc.frameCount + newFrames.count
+    let newHeartbeat = acc.heartbeatCounter + completeCount
+
+    let crossedBoundary = (acc.frameCount / segmentFrameLimit) != (newFrameCount / segmentFrameLimit)
+    let shouldFlush = crossedBoundary || newPending.count >= flushThreshold
+    let shouldHeartbeat = newHeartbeat >= heartbeatBlockInterval
+
+    return TransferAccumulator(
+        headerTimestamp: headerTimestamp,
+        pendingBlockBytes: Data(remainder),
+        completedBlocks: acc.completedBlocks + completeCount,
+        audioBytesReceived: acc.audioBytesReceived + UInt32(payload.count),
+        frameCount: newFrameCount,
+        heartbeatCounter: shouldHeartbeat ? 0 : newHeartbeat,
+        pendingFrames: shouldFlush ? [] : newPending,
+        effects: (shouldFlush ? [.flush(newPending)] : [])
+            + (crossedBoundary ? [.materializeSegment] : [])
+            + (shouldHeartbeat ? [.sendHeartbeat] : [])
+    )
 }

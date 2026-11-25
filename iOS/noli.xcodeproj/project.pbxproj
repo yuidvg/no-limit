@@ -48,6 +48,7 @@
 		91EFC5712BE0BAD50098D265 /* RecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91EFC5702BE0BAD50098D265 /* RecordingView.swift */; };
 		BA18000000000001 /* RecordingSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA18000000000002 /* RecordingSyncService.swift */; };
 		BA18000000000011 /* RecordingSyncServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA18000000000012 /* RecordingSyncServiceTests.swift */; };
+		BA18000000000021 /* StorageSyncCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA18000000000022 /* StorageSyncCoreTests.swift */; };
 		BA9A32912F5DE57C007D1CE1 /* RecordingPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */; };
 		BA9A32932F5DE57C00000001 /* StorageSyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32922F5DE57C00000001 /* StorageSyncManager.swift */; };
 		BA9A32953F5DE57C00000002 /* StorageSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA9A32943F5DE57C00000002 /* StorageSyncView.swift */; };
@@ -120,6 +121,7 @@
 		91EFC5702BE0BAD50098D265 /* RecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingView.swift; sourceTree = "<group>"; };
 		BA18000000000002 /* RecordingSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingSyncService.swift; sourceTree = "<group>"; };
 		BA18000000000012 /* RecordingSyncServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingSyncServiceTests.swift; sourceTree = "<group>"; };
+		BA18000000000022 /* StorageSyncCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageSyncCoreTests.swift; sourceTree = "<group>"; };
 		BA9A32902F5DE57C007D1CE1 /* RecordingPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPipeline.swift; sourceTree = "<group>"; };
 		BA9A32922F5DE57C00000001 /* StorageSyncManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageSyncManager.swift; sourceTree = "<group>"; };
 		BA9A32943F5DE57C00000002 /* StorageSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageSyncView.swift; sourceTree = "<group>"; };
@@ -223,6 +225,7 @@
 			children = (
 				91CFACFE2C37E7880058A08C /* BatteryLevelTests.swift */,
 				BA18000000000012 /* RecordingSyncServiceTests.swift */,
+				BA18000000000022 /* StorageSyncCoreTests.swift */,
 				91D4BC532C406C3D00703F74 /* PacketCounterTests.swift */,
 				BAA100042F80000000000001 /* RecordingObservabilityTests.swift */,
 			);
@@ -503,6 +506,7 @@
 				91D4BC542C406C3D00703F74 /* PacketCounterTests.swift in Sources */,
 				91CFACFF2C37E7880058A08C /* BatteryLevelTests.swift in Sources */,
 				BA18000000000011 /* RecordingSyncServiceTests.swift in Sources */,
+				BA18000000000021 /* StorageSyncCoreTests.swift in Sources */,
 				BAA100032F80000000000001 /* RecordingObservabilityTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

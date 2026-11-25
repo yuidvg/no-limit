@@ -1,6 +1,6 @@
 //
 //  StorageSyncManager+Internals.swift
-//  PALApp
+//  noli
 //
 
 import AVFoundation
@@ -16,62 +16,47 @@ extension StorageSyncManager {
             return nil
         }
         codec = newCodec
+        isOpusCodec = codecType.isOpus
         return newCodec
     }
 
-    func makeSubscription(
-        bleManager: BLEManager,
-        characteristicUUID: CBUUID
-    ) -> AnyCancellable {
+    func writeStorage(_ data: Data) {
+        bleManager?.writeValue(data: data, forCharacteristic: Friend.storageDataCharacteristicUUID)
+    }
+
+    // MARK: - Session subscription (single stream, phase-routed)
+
+    func makeSessionSubscription(bleManager: BLEManager) -> AnyCancellable {
         bleManager.valueChanges
-            .filter { [characteristicUUID] (uuid, _) in uuid == characteristicUUID }
+            .filter { (uuid, _) in uuid == Friend.storageDataCharacteristicUUID }
             .map { (_, data) in data }
-            .scan(SyncAccumulator.empty, reduceSyncPacket)
             .sink(
                 receiveCompletion: { [weak self] _ in
                     self?.log.info("[SDSync] Stream completed")
                 },
-                receiveValue: { [weak self] acc in
-                    self?.executeEffects(acc)
-                    self?.publishProgress(acc)
+                receiveValue: { [weak self] data in
+                    self?.handlePacket(data)
                 }
             )
     }
 
-    func beginTransfer(
-        bleManager: BLEManager,
-        characteristicUUID: CBUUID,
-        offset: UInt32
-    ) {
-        subscription = makeSubscription(bleManager: bleManager, characteristicUUID: characteristicUUID)
-        bleManager.setNotify(enabled: true, forCharacteristics: characteristicUUID)
-        bleManager.writeValue(
-            data: StorageCommand.build(command: StorageCommand.read, offset: offset),
-            forCharacteristic: characteristicUUID
-        )
-        state = .syncing
-    }
-
-    func scheduleTimeoutGuard() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-            guard let self, self.state == .syncing, self.progress.receivedBytes == 0 else { return }
-            self.log.error("[SDSync] Timeout: no data received within 10 seconds")
-            self.tearDown()
-            self.state = .error("Timeout: no data received")
+    func handlePacket(_ data: Data) {
+        lastActivityAt = Date()
+        guard currentTarget != nil else {
+            // List phase: only a response to an in-flight LIST is meaningful —
+            // this also drops the [0] ack of the session-opening STOP.
+            guard awaitingListResponse, let response = parseFileListNotification(data) else { return }
+            handleListResponse(response)
+            return
         }
+        latestAccumulator = reduceTransferPacket(latestAccumulator, data)
+        executeEffects(latestAccumulator)
+        publishProgress(latestAccumulator)
     }
 
     // MARK: - Effect dispatch
 
-    func executeEffects(_ acc: SyncAccumulator) {
-        // Propagate marker from pure reducer to manager state
-        acc.latestMarker.map { marker in
-            if latestMarker?.epoch != marker.epoch {
-                log.info("[SDSync] Timestamp marker: \(marker.date.formatted(.iso8601)) at frame \(marker.frameIndex)")
-            }
-            latestMarker = marker
-        }
-
+    func executeEffects(_ acc: TransferAccumulator) {
         acc.effects.forEach { effect in
             switch effect {
             case .flush(let frames):
@@ -79,9 +64,15 @@ extension StorageSyncManager {
             case .materializeSegment:
                 materializeSegment()
             case .sendHeartbeat:
-                sendDelayedHeartbeat(acc: acc)
-            case .transferComplete:
-                completeTransfer(acc: acc)
+                writeStorage(StorageCommand.build(command: StorageCommand.heartbeat))
+            case .fileComplete:
+                completeCurrentFile()
+            case .retryTransfer:
+                retryCurrentTransfer()
+            case .refreshList:
+                log.warning("[SDSync] File vanished on device — re-enumerating")
+                currentTarget = nil
+                writeListRequest()
             case .terminal(let newState):
                 tearDown()
                 state = newState
@@ -91,12 +82,13 @@ extension StorageSyncManager {
 
     // MARK: - Journal append (event persistence)
 
-    private func appendToJournal(_ frames: [Data]) {
+    func appendToJournal(_ frames: [Data]) {
         let validFrames = frames.filter { !$0.isEmpty }
         let skipped = frames.count - validFrames.count
         if skipped > 0 {
             log.warning("[SDSync] Skipped \(skipped)/\(frames.count) empty frames")
         }
+        guard !validFrames.isEmpty else { return }
         do {
             try frameJournal?.append(validFrames)
         } catch {
@@ -111,13 +103,17 @@ extension StorageSyncManager {
               let codec else { return }
         do {
             let frames = try journal.readAll()
-            let ext = isOpusCodec ? "opus" : "wav"
+            let fileEpoch: Date? = currentTarget.flatMap { target in
+                target.entry.timestamp > 0
+                    ? Date(timeIntervalSince1970: TimeInterval(target.entry.timestamp))
+                    : nil
+            }
             let metadata = computeSDSegmentMetadata(
-                marker: latestMarker,
+                fileCaptureStart: fileEpoch,
                 estimatedCaptureStart: estimatedCaptureStart,
-                cumulativeFrameOffset: cumulativeFramesProcessed,
+                cumulativeFrameOffset: (currentTarget?.startFrameOffset ?? 0) + framesMaterialized,
                 segmentFrameCount: frames.count,
-                fileExtension: ext
+                fileExtension: isOpusCodec ? "opus" : "wav"
             )
 
             let duration = isOpusCodec
@@ -130,9 +126,10 @@ extension StorageSyncManager {
                 return
             }
 
-            cumulativeFramesProcessed += frames.count
+            framesMaterialized += frames.count
             onSegmentCompleted?(metadata.filename, duration)
             try frameJournal?.clear()
+            persistCursorAfterMaterialize()
             let captureTime = metadata.captureStart.formatted(.iso8601)
             log.info("[SDSync] Materialized → \(metadata.filename) capture=\(captureTime)")
         } catch {
@@ -140,50 +137,132 @@ extension StorageSyncManager {
         }
     }
 
-    // MARK: - Heartbeat
-
-    private func sendDelayedHeartbeat(acc: SyncAccumulator) {
-        log.debug("[SDSync] Heartbeat at \(acc.receivedBytes)B \(acc.frameCount)f (200ms delay)")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            self?.characteristicUUID.map { uuid in
-                self?.bleManager?.writeValue(
-                    data: StorageCommand.build(command: StorageCommand.heartbeat),
-                    forCharacteristic: uuid
-                )
-            }
-        }
+    /// Journal content always corresponds to fully-parsed 440-byte blocks,
+    /// so the block-aligned offset is safe to resume TLV parsing from.
+    private func persistCursorAfterMaterialize() {
+        guard let target = currentTarget, target.entry.timestamp > 0 else { return }
+        let blocks = transferBaseBlocks + latestAccumulator.completedBlocks
+        cursors[target.entry.timestamp] = FileSyncCursor(
+            byteOffset: min(target.startOffset + UInt32(blocks * storageBlockSize), target.entry.sizeBytes),
+            frameOffset: target.startFrameOffset + framesMaterialized
+        )
+        saveCursors()
     }
 
-    // MARK: - Transfer complete
+    // MARK: - File completion
 
-    private func completeTransfer(acc: SyncAccumulator) {
-        let elapsed = Date().timeIntervalSince(syncStartedAt)
-        let rate = elapsed > 0 ? Double(acc.receivedBytes) / elapsed / 1024.0 : 0
-        let elapsedStr = String(format: "%.1f", elapsed)
-        let rateStr = String(format: "%.1f", rate)
-        log.info("[SDSync] Done: \(acc.frameCount)f \(acc.receivedBytes)B \(elapsedStr)s \(rateStr)KB/s")
+    func completeCurrentFile() {
         materializeSegment()
-        characteristicUUID.map { uuid in
-            bleManager?.writeValue(
-                data: StorageCommand.build(command: StorageCommand.delete),
-                forCharacteristic: uuid
+
+        if let target = currentTarget, target.entry.timestamp > 0 {
+            cursors[target.entry.timestamp] = FileSyncCursor(
+                byteOffset: target.entry.sizeBytes,
+                frameOffset: target.startFrameOffset + framesMaterialized
             )
+            saveCursors()
         }
-        tearDown()
-        state = .completed
+
+        let received = transferBaseAudioBytes + latestAccumulator.audioBytesReceived
+        let frames = transferBaseFrames + latestAccumulator.frameCount
+        let elapsed = Date().timeIntervalSince(syncStartedAt)
+        let rate = elapsed > 0 ? Double(received) / elapsed / 1024.0 : 0
+        log.info("[SDSync] File done: \(frames)f \(received)B \(String(format: "%.1f", rate))KB/s")
+
+        // Firmware auto-deletes the fully-synced file (except the active
+        // recording file) — re-enumerate instead of tracking indices.
+        currentTarget = nil
+        latestAccumulator = .empty
+        writeListRequest()
+    }
+
+    // MARK: - Mid-transfer retry (STORAGE_NOT_READY / stall)
+
+    func retryCurrentTransfer() {
+        guard let target = currentTarget else { return }
+        transferRetriesRemaining -= 1
+
+        guard transferRetriesRemaining > 0 else {
+            log.error("[SDSync] Transfer retries exhausted — skipping file this session")
+            appendToJournal(latestAccumulator.pendingFrames)
+            materializeSegment()
+            excludedTimestamps.insert(target.entry.timestamp)
+            currentTarget = nil
+            latestAccumulator = .empty
+            // STOP any half-open transfer; the delayed LIST outlives the ack.
+            writeStorage(StorageCommand.build(command: StorageCommand.stop))
+            let generation = sessionGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self, self.sessionGeneration == generation, self.currentTarget == nil else { return }
+                self.writeListRequest()
+            }
+            return
+        }
+
+        // Flush parsed-but-unflushed frames so the on-disk journal matches the
+        // block-aligned resume offset, then restart the reducer from empty.
+        appendToJournal(latestAccumulator.pendingFrames)
+        transferBaseBlocks += latestAccumulator.completedBlocks
+        transferBaseFrames += latestAccumulator.frameCount
+        transferBaseAudioBytes += latestAccumulator.audioBytesReceived
+        latestAccumulator = .empty
+
+        let resumeOffset = target.startOffset + UInt32(transferBaseBlocks * storageBlockSize)
+        log.info("[SDSync] Retrying READ from offset \(resumeOffset) (retries left: \(self.transferRetriesRemaining))")
+        let generation = sessionGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, self.sessionGeneration == generation, self.currentTarget == target else { return }
+            self.writeStorage(StorageCommand.build(
+                command: StorageCommand.readFile,
+                fileIndex: UInt8(clamping: target.fileIndex),
+                offset: resumeOffset
+            ))
+            self.lastActivityAt = Date()
+        }
     }
 
     // MARK: - Progress
 
-    func publishProgress(_ acc: SyncAccumulator) {
-        let unsyncedTotal = totalBytes > startOffset ? totalBytes - startOffset : 0
+    func publishProgress(_ acc: TransferAccumulator) {
+        guard let target = currentTarget else { return }
+        let received = transferBaseAudioBytes + acc.audioBytesReceived
         progress = StorageSyncProgress(
-            totalBytes: unsyncedTotal, receivedBytes: acc.receivedBytes,
-            frameCount: acc.frameCount, startedAt: syncStartedAt
+            totalBytes: target.entry.sizeBytes - target.startOffset,
+            receivedBytes: received,
+            frameCount: transferBaseFrames + acc.frameCount,
+            startedAt: syncStartedAt
         )
-        if acc.receivedBytes > 0, acc.receivedBytes % (440 * 2273) < 440 {
+        if received > 0, received % (440 * 2273) < 440 {
             let pct = String(format: "%.1f%%", progress.fractionComplete * 100)
-            log.info("[SDSync] Progress: \(acc.receivedBytes)B \(acc.frameCount)f \(pct)")
+            log.info("[SDSync] Progress: \(received)B \(self.progress.frameCount)f \(pct)")
+        }
+    }
+
+    // MARK: - Cursor persistence
+
+    private static let cursorsKey = "com.pluralreality.omi.sdSyncCursors"
+
+    static func loadCursors() -> [UInt32: FileSyncCursor] {
+        UserDefaults.standard.data(forKey: cursorsKey)
+            .flatMap { try? JSONDecoder().decode([String: FileSyncCursor].self, from: $0) }
+            .map { decoded in
+                Dictionary(uniqueKeysWithValues: decoded.compactMap { key, value in
+                    UInt32(key).map { ($0, value) }
+                })
+            }
+            ?? [:]
+    }
+
+    func saveCursors() {
+        // Cap the map — files auto-delete after sync, but cursors for files
+        // beyond the current LIST window are kept and pruned by recency.
+        let newest200 = { (map: [UInt32: FileSyncCursor]) in
+            Dictionary(uniqueKeysWithValues: map.sorted { $0.key > $1.key }.prefix(200).map { ($0.key, $0.value) })
+        }
+        let capped = cursors.count <= 200 ? cursors : newest200(cursors)
+        cursors = capped
+        let encodable = Dictionary(uniqueKeysWithValues: capped.map { (String($0.key), $0.value) })
+        (try? JSONEncoder().encode(encodable)).map {
+            UserDefaults.standard.set($0, forKey: Self.cursorsKey)
         }
     }
 
@@ -195,18 +274,25 @@ extension StorageSyncManager {
     }
 
     func tearDown() {
+        sessionGeneration += 1
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
         subscription?.cancel()
         subscription = nil
-        storageObserver?.cancel()
-        storageObserver = nil
-        characteristicUUID.map { bleManager?.setNotify(enabled: false, forCharacteristics: $0) }
+        codecObserver?.cancel()
+        codecObserver = nil
+        awaitingListResponse = false
+        friend?.disableStorageDataNotify()
         frameJournal = nil
-        latestMarker = nil
         codec = nil
         isOpusCodec = false
-        characteristicUUID = nil
-        activeObservation = nil
-        usesStandaloneObservation = false
-        // disconnectedAt is intentionally preserved — used by next sync
+        currentTarget = nil
+        latestAccumulator = .empty
+        transferBaseBlocks = 0
+        transferBaseFrames = 0
+        transferBaseAudioBytes = 0
+        framesMaterialized = 0
+        excludedTimestamps = []
+        // disconnectedAt is intentionally preserved — used by the next session
     }
 }

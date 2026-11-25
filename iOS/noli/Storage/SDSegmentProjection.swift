@@ -27,24 +27,22 @@ struct SDSegmentMetadata: Equatable {
 let opusFrameDuration: TimeInterval = 0.02
 
 /// Pure: compute segment metadata.
-/// Uses 0xFF marker (exact) when available, falls back to byte estimation.
 ///
-/// - marker: firmware-provided timestamp at a known frame position
-/// - estimatedCaptureStart: byte-based fallback for firmware < 3.0.16
-/// - cumulativeFrameOffset: frames materialized before this segment
+/// - fileCaptureStart: device file creation epoch (hex filename via LIST);
+///   nil for TMP files recorded before the RTC was synced
+/// - estimatedCaptureStart: fallback when the device epoch is unknown
+/// - cumulativeFrameOffset: frames materialized before this segment,
+///   including frames from previous sessions (resume cursor)
 func computeSDSegmentMetadata(
-    marker: TimestampMarker?,
+    fileCaptureStart: Date?,
     estimatedCaptureStart: Date,
     cumulativeFrameOffset: Int,
     segmentFrameCount: Int,
     frameDuration: TimeInterval = opusFrameDuration,
     fileExtension: String = "opus"
 ) -> SDSegmentMetadata {
-    // Marker path: exact epoch + frame offset from marker position
-    // Fallback path: byte-estimated start + cumulative offset
-    let segmentStart = marker.map { marker in
-        marker.date.addingTimeInterval(Double(cumulativeFrameOffset - marker.frameIndex) * frameDuration)
-    } ?? estimatedCaptureStart.addingTimeInterval(Double(cumulativeFrameOffset) * frameDuration)
+    let segmentStart = (fileCaptureStart ?? estimatedCaptureStart)
+        .addingTimeInterval(Double(cumulativeFrameOffset) * frameDuration)
 
     let duration = Double(segmentFrameCount) * frameDuration
     return SDSegmentMetadata(
