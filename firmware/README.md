@@ -17,7 +17,10 @@ XIAO nRF54LM20A Sense（V1.0 基板）向けのファームウェア。設計は
 cd firmware/pendant
 cargo run --release --bin blinky   # 赤 LED 点滅 + RTT ログ
 cargo run --release --bin adv      # "noli" として BLE アドバタイズ + 緑 LED 点滅
+tools/record.sh mic.wav            # マイクで 8 秒録って WAV に保存（青 LED の間に話す）
 ```
+
+`tools/record.sh` は `mic` バイナリを書き込み、RAM に残った録音を `probe-rs read` で吸い出して WAV にする（`tools/dump-audio.sh`）。
 
 `cargo run` は probe-rs でオンボードデバッガ経由に書き込み、defmt のログをそのまま表示する。
 
@@ -26,7 +29,10 @@ cargo run --release --bin adv      # "noli" として BLE アドバタイズ + �
 - **GRTC の残留設定を起動時に掃除している**（`board::reset_retained_grtc`）。GRTC はシステムリセットでは初期化されず、前に書いた別のファーム（Zephyr 版は比較チャンネル 6 を使う）の割り込みが残る。Embassy は自分のチャンネル 11 しか扱わないので、掃除しないと割り込みが鳴り続けて何も動かない
 - critical-section の実装は `nrf-mpsl`（feature `critical-section-impl`）が持つ。BLE を使わないバイナリでも `use nrf_mpsl as _;` でリンクする
 - `nrf-sdc` 0.4.0 は `bt-hci` 0.10 に依存している。`bt-hci` を上げるときは `nrf-sdc` 側と揃える
-- `embassy-nrf` 0.11 の PDM ドライバは nRF54L 系では無効（未実装）。マイクは自前のドライバが要る
+- `embassy-nrf` 0.11 の PDM ドライバは nRF54L 系では無効（未実装）なので、`src/pdm.rs` に自前で書いている
+- **PDM は STOP → START のたびにクロック設定を書き直す。** 書き直さないと分周が最小（PCLK32M/4）に戻り、16 kHz のつもりが 100 kHz で録れる。PRESCALER の読み値は変わらないので気付きにくい
+- マイクの電源は nPM1300 の LDO1（IMU と共有）。PMIC の I2C（P1.18 SDA / P1.17 SCL）は TWIM のクロックピンでないので、`src/pmic.rs` が GPIO でビットバングしている
+- `probe-rs run` を開いたまま別の `probe-rs` を叩くと接続に失敗する。先に止める
 
 ## C / nRF Connect SDK（`app/`）
 
